@@ -1,0 +1,26 @@
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /
+
+  # Enforce HTTPS and non-www canonical host
+  RewriteCond %{HTTPS} !=on [OR]
+  RewriteCond %{HTTP_HOST} ^www\.richpoultryfarm\.com$ [NC]
+  RewriteRule ^ https://richpoultryfarm.com%{REQUEST_URI} [L,R=301]
+
+  # Alias route redirects (preserving query strings like ?ref=...)
+  RewriteRule ^home/?$ / [L,R=301,QSA]
+  RewriteRule ^login/?$ /user/login [L,R=301,QSA]
+  RewriteRule ^signin/?$ /user/login [L,R=301,QSA]
+  RewriteRule ^user/?$ /user/login [L,R=301,QSA]
+  RewriteRule ^register/?$ /user/register [L,R=301,QSA]
+  RewriteRule ^signup/?$ /user/register [L,R=301,QSA]
+  RewriteRule ^dashboard/?$ /user/dashboard [L,R=301,QSA]
+
+  # Serve existing files directly (sitemap.xml, robots.txt, logo, certificates, assets)
+  RewriteCond %{REQUEST_FILENAME} -f [OR]
+  RewriteCond %{REQUEST_FILENAME} -d
+  RewriteRule ^ - [L]
+
+  # SPA fallback
+  RewriteRule ^ /index.html [L]
+</IfModule>

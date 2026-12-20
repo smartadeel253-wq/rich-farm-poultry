@@ -1,0 +1,24 @@
+{
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [{ "type": "host", "value": "www.richpoultryfarm.com" }],
+      "destination": "https://richpoultryfarm.com/:path*",
+      "permanent": true
+    },
+    { "source": "/index.html", "destination": "/", "permanent": true },
+    { "source": "/home", "destination": "/", "permanent": true },
+    { "source": "/login", "destination": "/user/login", "permanent": true },
+    { "source": "/signin", "destination": "/user/login", "permanent": true },
+    { "source": "/user", "destination": "/user/login", "permanent": true },
+    { "source": "/register", "destination": "/user/register", "permanent": true },
+    { "source": "/signup", "destination": "/user/register", "permanent": true },
+    { "source": "/dashboard", "destination": "/user/dashboard", "permanent": true }
+  ],
+  "rewrites": [
+    {
+      "source": "/((?!sitemap\\.xml$|robots\\.txt$|logo\\.png$|logo\\.jpg$|assets/|certificates/|src/assets/).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

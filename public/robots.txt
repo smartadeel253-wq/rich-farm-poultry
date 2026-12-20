@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /user/dashboard
+Disallow: /admin
+
+Sitemap: https://richpoultryfarm.com/sitemap.xml

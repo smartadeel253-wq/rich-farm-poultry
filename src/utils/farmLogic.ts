@@ -1,0 +1,1176 @@
+export type HenBreedId = 'classic-white' | 'golden-layer' | 'brahma-queen' | 'alpha-royal';
+
+export type PaymentMethod = 'Easypaisa (Coming Soon)' | 'JazzCash' | 'Bank Transfer';
+
+export type TransactionType = 'buy' | 'sell' | 'deposit' | 'withdraw' | 'feed' | 'bonus' | 'collect';
+
+export type TransactionStatus =
+  | 'Completed'
+  | 'Pending Review'
+  | 'Pending Withdrawal'
+  | 'Pending Integration'
+  | 'Pending Easypaisa Verification'
+  | 'Approved'
+  | 'Paid'
+  | 'Rejected'
+  | 'Cancelled';
+
+export type EggStoreId = 'village-mart' | 'city-fresh' | 'chief-wholesale';
+
+export interface EggStore {
+  id: EggStoreId;
+  name: string;
+  tagline: string;
+  pricePerEgg: number;
+  minEggs: number;
+  badge: string;
+  surfaceClass: string;
+  textClass: string;
+}
+
+export interface CartItem {
+  breedId: HenBreedId;
+  name: string;
+  unitPrice: number;
+  qty: number;
+  imageUrl: string;
+}
+
+export interface HenOrderRecord {
+  id: string;
+  ownerUid: string;
+  username: string;
+  items: { breedId: HenBreedId; name: string; unitPrice: number; qty: number }[];
+  totalQty: number;
+  totalAmount: number;
+  paymentMethod: 'Easypaisa';
+  trxReference: string;
+  mobileHint: string;
+  status: 'Pending Easypaisa Verification' | 'Paid' | 'Cancelled';
+  timestampMs: number;
+}
+
+export interface HenBreed {
+  id: HenBreedId;
+  name: string;
+  tagline: string;
+  costCoins: number;
+  eggsPerCollect: number;
+  eggType: string;
+  careNote: string;
+  imageUrl: string;
+  accentClass: string;
+}
+
+export interface ActivityEntry {
+  id: string;
+  timestamp: number;
+  message: string;
+  deltaCoins?: number;
+  deltaEggs?: number;
+}
+
+export interface TransactionEntry {
+  id: string;
+  type: TransactionType;
+  timestamp: number;
+  title: string;
+  detail: string;
+  amountCoins: number;
+  eggs?: number;
+  method?: PaymentMethod | '';
+  status: TransactionStatus;
+}
+
+export interface DepositRequestRecord {
+  id: string;
+  ownerUid: string;
+  username: string;
+  method: PaymentMethod;
+  amountCoins: number;
+  trxReference: string;
+  note: string;
+  status: 'Pending Integration' | 'Approved' | 'Rejected';
+  timestampMs: number;
+}
+
+export interface WithdrawRequestRecord {
+  id: string;
+  ownerUid: string;
+  username: string;
+  method: PaymentMethod;
+  amountCoins: number;
+  accountHolder: string;
+  accountMasked: string;
+  status: 'Pending Withdrawal' | 'Pending Review' | 'Approved' | 'Rejected';
+  timestampMs: number;
+}
+
+export interface TeamMemberRecord {
+  id: string;
+  memberUsername: string;
+  level: 1 | 2 | 3;
+  createdAtMs: number;
+}
+
+export interface TeamSummary {
+  level1: number;
+  level2: number;
+  level3: number;
+  members: TeamMemberRecord[];
+}
+
+export interface FarmState {
+  coins: number;
+  withdrawableCoins: number;
+  eggBasket: number;
+  pendingEggs: number;
+  totalEggsCollected: number;
+  totalEarnedCoins: number;
+  totalWithdrawnCoins: number;
+  pendingWithdrawCoins: number;
+  happiness: number; // 0..100
+  feedCount: number;
+  waterRefreshes: number;
+  ownedHens: Record<HenBreedId, number>;
+  lastCollectedAt: number;
+  lastFedAt: number;
+  lastCheckInDay: string | null;
+  activity: ActivityEntry[];
+  transactions: TransactionEntry[];
+}
+
+export interface FarmUserAccount {
+  uid?: string;
+  email?: string;
+  username: string;
+  usernameKey: string;
+  whatsapp: string;
+  passwordDigest: string;
+  createdAt: number;
+  referralCode: string;
+  referredByCode?: string;
+  referredByUid?: string;
+  lastLoginAt?: number;
+  loginCount?: number;
+}
+
+export interface SavedDeviceAccount {
+  username: string;
+  usernameKey: string;
+  savedAt: number;
+  expiresAt: number;
+}
+
+export const ADMIN_EMAIL = 'smartsameer015@gmail.com';
+export const SITE_NAME = 'Rich Poultry Farm';
+export const SITE_DOMAIN = 'richpoultryfarm.com';
+export const SITE_URL = `https://${SITE_DOMAIN}`;
+export const WHATSAPP_CHANNEL_URL = 'https://whatsapp.com/channel/0029Vb9r7Dn6mYPK20ROIi12';
+
+export interface AppSettings {
+  henPriceRs: number;
+  dailyEggsPerHen: number;
+  referEggsBonus: number;
+  easyPaisaAccountName: string;
+  easyPaisaAccountNumber: string;
+  ceoWhatsappNumber: string;
+  whatsappChannelUrl: string;
+}
+
+export const DEFAULT_APP_SETTINGS: AppSettings = {
+  henPriceRs: 500,
+  dailyEggsPerHen: 1,
+  referEggsBonus: 2,
+  easyPaisaAccountName: 'Account Name (Placeholder)',
+  easyPaisaAccountNumber: '03XX-XXXXXXX',
+  ceoWhatsappNumber: '923358852782',
+  whatsappChannelUrl: WHATSAPP_CHANNEL_URL,
+};
+
+export const FARMI_HEN_PLAN = {
+  breedId: 'classic-white' as HenBreedId,
+  name: 'FARMI HEN',
+  priceRs: 500,
+  dailyEggs: 1,
+  referEggs: 2,
+  durationDays: 300,
+  imageUrl: '/src/assets/images/farmi_white_hen_1797678620484.jpg',
+};
+
+export const EASYPAISA_PLACEHOLDER = {
+  provider: 'EasyPaisa',
+  accountName: 'Account Name (Placeholder)',
+  accountNumber: '03XX-XXXXXXX',
+  note: 'Placeholder EasyPaisa account details — will be updated later.',
+};
+
+export const CONTACT_PLACEHOLDERS = {
+  adminWhatsappDisplay: '+92 335 8852782',
+  adminWhatsappNumber: '923358852782',
+  ceoName: 'CEO Admin',
+  ceoWhatsappDisplay: '+92 335 8852782',
+  ceoWhatsappNumber: '923358852782',
+  whatsappGroupUrl: 'https://whatsapp.com/channel/0029Vb9r7Dn6mYPK20ROIi12',
+  whatsappChannelUrl: WHATSAPP_CHANNEL_URL,
+};
+
+export interface CertificateSlot {
+  id: 'fbr' | 'secp';
+  title: string;
+  subtitle: string;
+  imageUrl: string;
+}
+
+export const CERTIFICATE_SLOTS: CertificateSlot[] = [
+  {
+    id: 'fbr',
+    title: 'FBR Certificate',
+    subtitle: 'Place fbr.png inside public/certificates/ to display it here.',
+    imageUrl: '/certificates/fbr.png',
+  },
+  {
+    id: 'secp',
+    title: 'SECP Certificate',
+    subtitle: 'Place secp.jpg inside public/certificates/ to display it here.',
+    imageUrl: '/certificates/secp.jpg',
+  },
+];
+
+export function formatEggCountdown(now = Date.now()): string {
+  const d = new Date(now);
+  const next = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1, 0, 0, 0);
+  const diffSec = Math.max(0, Math.floor((next - now) / 1000));
+  const hh = String(Math.floor(diffSec / 3600)).padStart(2, '0');
+  const mm = String(Math.floor((diffSec % 3600) / 60)).padStart(2, '0');
+  const ss = String(diffSec % 60).padStart(2, '0');
+  return `${hh}:${mm}:${ss}`;
+}
+
+export const STARTER_COINS = 0;
+export const EGG_VALUE_COINS = 12;
+export const FEED_COST_COINS = 15;
+export const DAILY_BONUS_COINS = 50;
+export const MIN_DEPOSIT_COINS = 50;
+export const MAX_DEPOSIT_COINS = 10000;
+export const MIN_WITHDRAW_COINS = 100;
+export const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+
+export const PAYMENT_METHODS: PaymentMethod[] = [
+  'Easypaisa (Coming Soon)',
+  'JazzCash',
+  'Bank Transfer',
+];
+
+export type MarketPayoutMethod = 'EasyPaisa' | 'Bank Transfer' | 'JazzCash';
+
+export interface MarketStore {
+  id: string;
+  name: string;
+  pricePerEgg: number;
+  minEggs: number;
+  maxEggs: number;
+  awningTone: 'teal' | 'orange' | 'green';
+}
+
+export const EGG_MARKET_STORES: MarketStore[] = [
+  { id: 'ehtraders', name: 'EhTraders', pricePerEgg: 26, minEggs: 1, maxEggs: 5000, awningTone: 'teal' },
+  { id: 'egg-sell', name: 'Egg Sell', pricePerEgg: 28, minEggs: 1, maxEggs: 50000, awningTone: 'orange' },
+  { id: 'sa-seller', name: 'SA Seller', pricePerEgg: 30, minEggs: 1, maxEggs: 1000, awningTone: 'green' },
+  { id: 'shah-seller', name: 'Shah Seller', pricePerEgg: 32, minEggs: 1, maxEggs: 1000, awningTone: 'teal' },
+  { id: 'aw-traders', name: 'AW TRADERS', pricePerEgg: 35, minEggs: 1, maxEggs: 1000, awningTone: 'orange' },
+  { id: 'jk-seller', name: 'JK Seller', pricePerEgg: 37, minEggs: 1, maxEggs: 1000, awningTone: 'green' },
+  { id: 'awais-seller', name: 'AWAIS Seller', pricePerEgg: 39, minEggs: 1, maxEggs: 1000, awningTone: 'teal' },
+  { id: 'rich-traders', name: 'RICH TRADERS', pricePerEgg: 40, minEggs: 1, maxEggs: 1000, awningTone: 'orange' },
+];
+
+export function sellEggsAndWithdrawMarket(
+  state: FarmState,
+  storeId: string,
+  quantity: number,
+  payoutMethod: MarketPayoutMethod,
+  accountHolder: string,
+  accountNumber: string,
+  now = Date.now(),
+): {
+  ok: boolean;
+  error?: string;
+  sold: number;
+  payout: number;
+  storeName: string;
+  state: FarmState;
+} {
+  const store = EGG_MARKET_STORES.find((s) => s.id === storeId);
+  if (!store) {
+    return { ok: false, error: 'Selected market store not found.', sold: 0, payout: 0, storeName: '', state };
+  }
+  if (state.eggBasket <= 0) {
+    return {
+      ok: false,
+      error: 'No eggs available in your basket. Collect eggs from My Farm first.',
+      sold: 0,
+      payout: 0,
+      storeName: store.name,
+      state,
+    };
+  }
+  const qty = Math.floor(quantity);
+  if (!Number.isFinite(qty) || qty < store.minEggs) {
+    return {
+      ok: false,
+      error: `Minimum quantity for ${store.name} is ${store.minEggs} egg(s).`,
+      sold: 0,
+      payout: 0,
+      storeName: store.name,
+      state,
+    };
+  }
+  if (qty > Math.min(state.eggBasket, store.maxEggs)) {
+    return {
+      ok: false,
+      error: `You can sell up to ${Math.min(state.eggBasket, store.maxEggs)} eggs here.`,
+      sold: 0,
+      payout: 0,
+      storeName: store.name,
+      state,
+    };
+  }
+  const holder = accountHolder.trim();
+  if (holder.length < 2) {
+    return { ok: false, error: 'Please enter the account holder name.', sold: 0, payout: 0, storeName: store.name, state };
+  }
+  const cleanDigits = accountNumber.trim().replace(/[\s\-]/g, '');
+  if (cleanDigits.length < 4) {
+    return { ok: false, error: 'Please enter a valid account number.', sold: 0, payout: 0, storeName: store.name, state };
+  }
+  const payout = qty * store.pricePerEgg;
+  const mappedMethod: PaymentMethod =
+    payoutMethod === 'EasyPaisa'
+      ? 'Easypaisa (Coming Soon)'
+      : payoutMethod === 'JazzCash'
+        ? 'JazzCash'
+        : 'Bank Transfer';
+  const masked = maskAccountReference(accountNumber);
+  const next: FarmState = {
+    ...state,
+    eggBasket: state.eggBasket - qty,
+    totalEarnedCoins: state.totalEarnedCoins + payout,
+    totalWithdrawnCoins: state.totalWithdrawnCoins + payout,
+    pendingWithdrawCoins: state.pendingWithdrawCoins + payout,
+    activity: [
+      {
+        id: `act-${now}-${Math.floor(Math.random() * 10000)}`,
+        timestamp: now,
+        message: `Sold ${qty} egg(s) to ${store.name} for Rs. ${payout.toFixed(2)} (${payoutMethod}).`,
+        deltaCoins: payout,
+        deltaEggs: -qty,
+      },
+      ...state.activity,
+    ].slice(0, 20),
+    transactions: [
+      {
+        id: `tx-${now}-${Math.floor(Math.random() * 10000)}`,
+        type: 'sell' as const,
+        timestamp: now,
+        title: `Sold to ${store.name}`,
+        detail: `${qty} eggs × Rs. ${store.pricePerEgg}.00 · ${payoutMethod} (${masked})`,
+        amountCoins: payout,
+        eggs: -qty,
+        method: mappedMethod,
+        status: 'Pending Withdrawal' as const,
+      },
+      ...state.transactions,
+    ].slice(0, 40),
+  };
+  return { ok: true, sold: qty, payout, storeName: store.name, state: next };
+}
+
+export const HEN_BREEDS: HenBreed[] = [
+  {
+    id: 'classic-white',
+    name: 'Classic White Hen',
+    tagline: 'Dependable daily layer for every sunny coop.',
+    costCoins: 100,
+    eggsPerCollect: 2,
+    eggType: 'Cream Farm Eggs',
+    careNote: 'Thrives on morning grain scatter and fresh sunlit straw.',
+    imageUrl: '/src/assets/images/farmi_white_hen_1797678620484.jpg',
+    accentClass: 'surface-amber',
+  },
+  {
+    id: 'golden-layer',
+    name: 'Golden Layer Hen',
+    tagline: 'Hardy heritage breed producing rich golden yolks.',
+    costCoins: 220,
+    eggsPerCollect: 4,
+    eggType: 'Golden Meadow Eggs',
+    careNote: 'Loves free-range grass runs and leafy green treats.',
+    imageUrl: '/src/assets/images/hen_golden_layer_1797678620488.jpg',
+    accentClass: 'surface-green',
+  },
+  {
+    id: 'brahma-queen',
+    name: 'Brahma Queen',
+    tagline: 'Calm feathered beauty with generous basket yields.',
+    costCoins: 380,
+    eggsPerCollect: 7,
+    eggType: 'Large Brown Eggs',
+    careNote: 'Prefers roomy nest boxes and extra dry bedding.',
+    imageUrl: '/src/assets/images/hen_brahma_queen_1797678620544.jpg',
+    accentClass: 'surface-amber',
+  },
+  {
+    id: 'alpha-royal',
+    name: 'Rich Royal Hen',
+    tagline: 'Prize emerald-laced flock leader with peak harvests.',
+    costCoins: 600,
+    eggsPerCollect: 12,
+    eggType: 'Rich Heritage Eggs',
+    careNote: 'Flourishes with clean spring water and balanced mash.',
+    imageUrl: '/src/assets/images/hen_alpha_royal_1797678620999.jpg',
+    accentClass: 'surface-teal',
+  },
+];
+
+export function getBreedById(id: HenBreedId): HenBreed | undefined {
+  return HEN_BREEDS.find((b) => b.id === id);
+}
+
+export function validateUsername(raw: string): { valid: boolean; error?: string; normalized: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { valid: false, error: 'Please enter a username.', normalized: '' };
+  }
+  if (trimmed.length < 3) {
+    return { valid: false, error: 'Username must be at least 3 characters.', normalized: trimmed };
+  }
+  if (trimmed.length > 20) {
+    return { valid: false, error: 'Username must be 20 characters or fewer.', normalized: trimmed };
+  }
+  if (!/^[a-zA-Z0-9]+$/.test(trimmed)) {
+    return { valid: false, error: 'Letters and numbers only. No spaces or symbols.', normalized: trimmed };
+  }
+  return { valid: true, normalized: trimmed };
+}
+
+export function validateWhatsApp(raw: string): { valid: boolean; error?: string; normalized: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { valid: false, error: 'Please enter your WhatsApp number.', normalized: '' };
+  }
+  const digitsOnly = trimmed.replace(/[\s\-()+]/g, '');
+  if (!/^\d{7,15}$/.test(digitsOnly)) {
+    return { valid: false, error: 'Enter a valid WhatsApp number (7 to 15 digits).', normalized: trimmed };
+  }
+  return { valid: true, normalized: trimmed };
+}
+
+export function validatePassword(raw: string): { valid: boolean; error?: string } {
+  if (!raw) {
+    return { valid: false, error: 'Please enter a password.' };
+  }
+  if (raw.length < 6) {
+    return { valid: false, error: 'Password must be at least 6 characters.' };
+  }
+  return { valid: true };
+}
+
+// Lightweight non-reversible local digest for demo account storage in browser localStorage.
+export function computeLocalDigest(usernameKey: string, password: string): string {
+  const input = `rich-farm::${usernameKey}::${password}`;
+  let h1 = 0xdeadbeef ^ input.length;
+  let h2 = 0x41c6ce57 ^ input.length;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `${(h2 >>> 0).toString(16).padStart(8, '0')}${(h1 >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+export function generateReferralCode(username: string): string {
+  const clean = username.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'RICH';
+  let sum = 0;
+  for (let i = 0; i < username.length; i++) {
+    sum = (sum + username.charCodeAt(i) * (i + 3)) % 9000;
+  }
+  return `${clean}-${1000 + sum}`;
+}
+
+export function buildReferralUrl(referralCode: string): string {
+  return `https://${SITE_DOMAIN}/user/register?ref=${encodeURIComponent(referralCode)}`;
+}
+
+export function formatDayKey(now = Date.now()): string {
+  const d = new Date(now);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+}
+
+export function createInitialFarmState(now = Date.now()): FarmState {
+  return {
+    coins: 0,
+    withdrawableCoins: 0,
+    eggBasket: 0,
+    pendingEggs: 0,
+    totalEggsCollected: 0,
+    totalEarnedCoins: 0,
+    totalWithdrawnCoins: 0,
+    pendingWithdrawCoins: 0,
+    happiness: 100,
+    feedCount: 0,
+    waterRefreshes: 0,
+    ownedHens: {
+      'classic-white': 0,
+      'golden-layer': 0,
+      'brahma-queen': 0,
+      'alpha-royal': 0,
+    },
+    lastCollectedAt: now,
+    lastFedAt: now,
+    lastCheckInDay: null,
+    activity: [
+      {
+        id: `init-${now}`,
+        timestamp: now,
+        message: 'Account created. Deposit or invite referrals to acquire hens & eggs.',
+      },
+    ],
+    transactions: [
+      {
+        id: `tx-init-${now}`,
+        type: 'bonus',
+        timestamp: now,
+        title: 'Account Created',
+        detail: 'Deposit or invite referrals to acquire hens & eggs',
+        amountCoins: 0,
+        status: 'Completed',
+      },
+    ],
+  };
+}
+
+export function ensureFarmDefaults(raw: Partial<FarmState> & { ownedHens: Record<HenBreedId, number> }): FarmState {
+  const base = createInitialFarmState();
+  return {
+    ...base,
+    ...raw,
+    withdrawableCoins: typeof raw.withdrawableCoins === 'number' ? raw.withdrawableCoins : 0,
+    totalEarnedCoins: typeof raw.totalEarnedCoins === 'number' ? raw.totalEarnedCoins : base.totalEarnedCoins,
+    totalWithdrawnCoins: typeof raw.totalWithdrawnCoins === 'number' ? raw.totalWithdrawnCoins : 0,
+    pendingWithdrawCoins: typeof raw.pendingWithdrawCoins === 'number' ? raw.pendingWithdrawCoins : 0,
+    lastCheckInDay: raw.lastCheckInDay ?? null,
+    transactions: Array.isArray(raw.transactions) ? raw.transactions : base.transactions,
+    activity: Array.isArray(raw.activity) ? raw.activity : base.activity,
+  };
+}
+
+export function getTotalHens(state: FarmState): number {
+  return Object.values(state.ownedHens).reduce((acc, count) => acc + count, 0);
+}
+
+export function getBaseEggYield(state: FarmState): number {
+  return HEN_BREEDS.reduce((total, breed) => {
+    const qty = state.ownedHens[breed.id] || 0;
+    return total + qty * breed.eggsPerCollect;
+  }, 0);
+}
+
+export function getHappinessMultiplier(happiness: number): number {
+  if (happiness >= 90) return 1.25;
+  if (happiness >= 70) return 1.0;
+  if (happiness >= 40) return 0.75;
+  return 0.5;
+}
+
+export function getEffectiveEggYield(state: FarmState): number {
+  const base = getBaseEggYield(state);
+  if (base === 0) return 0;
+  return Math.max(1, Math.round(base * getHappinessMultiplier(state.happiness)));
+}
+
+function appendActivity(
+  state: FarmState,
+  entry: Omit<ActivityEntry, 'id' | 'timestamp'>,
+  now: number,
+): ActivityEntry[] {
+  const next: ActivityEntry = {
+    id: `act-${now}-${Math.floor(Math.random() * 10000)}`,
+    timestamp: now,
+    ...entry,
+  };
+  return [next, ...state.activity].slice(0, 20);
+}
+
+function appendTransaction(
+  state: FarmState,
+  tx: Omit<TransactionEntry, 'id' | 'timestamp'>,
+  now: number,
+): TransactionEntry[] {
+  const next: TransactionEntry = {
+    id: `tx-${now}-${Math.floor(Math.random() * 10000)}`,
+    timestamp: now,
+    ...tx,
+  };
+  return [next, ...state.transactions].slice(0, 40);
+}
+
+export function buyHen(
+  state: FarmState,
+  breedId: HenBreedId,
+  quantity = 1,
+  now = Date.now(),
+): { ok: boolean; error?: string; state: FarmState } {
+  const breed = getBreedById(breedId);
+  if (!breed) {
+    return { ok: false, error: 'Selected hen breed was not found.', state };
+  }
+  const qty = Math.floor(quantity);
+  if (!Number.isFinite(qty) || qty < 1 || qty > 20) {
+    return { ok: false, error: 'Please select a quantity between 1 and 20.', state };
+  }
+  const totalCost = breed.costCoins * qty;
+  if (state.coins < totalCost) {
+    return {
+      ok: false,
+      error: `Not enough Demo Coins. You need ${totalCost} coins for ${qty} ${breed.name}.`,
+      state,
+    };
+  }
+  const next: FarmState = {
+    ...state,
+    coins: state.coins - totalCost,
+    pendingEggs: state.pendingEggs + qty,
+    ownedHens: {
+      ...state.ownedHens,
+      [breedId]: (state.ownedHens[breedId] || 0) + qty,
+    },
+    activity: appendActivity(
+      state,
+      {
+        message: `Bought ${qty} ${breed.name}${qty > 1 ? 's' : ''} for your flock.`,
+        deltaCoins: -totalCost,
+      },
+      now,
+    ),
+    transactions: appendTransaction(
+      state,
+      {
+        type: 'buy',
+        title: `Bought ${breed.name}`,
+        detail: `${qty} × ${breed.costCoins} Demo Coins`,
+        amountCoins: -totalCost,
+        status: 'Completed',
+      },
+      now,
+    ),
+  };
+  return { ok: true, state: next };
+}
+
+export function collectEggs(
+  state: FarmState,
+  now = Date.now(),
+): { ok: boolean; collected: number; error?: string; state: FarmState } {
+  const totalHens = getTotalHens(state);
+  if (totalHens === 0) {
+    return {
+      ok: false,
+      collected: 0,
+      error: 'Buy a Farmi Hen first to start collecting eggs.',
+      state,
+    };
+  }
+  const yieldAmount = state.pendingEggs > 0 ? state.pendingEggs : getEffectiveEggYield(state);
+  const next: FarmState = {
+    ...state,
+    eggBasket: state.eggBasket + yieldAmount,
+    pendingEggs: 0,
+    totalEggsCollected: state.totalEggsCollected + yieldAmount,
+    lastCollectedAt: now,
+    happiness: Math.max(40, state.happiness - 4),
+    activity: appendActivity(
+      state,
+      {
+        message: `Collected ${yieldAmount} farm-fresh ${yieldAmount === 1 ? 'egg' : 'eggs'} from the coop.`,
+        deltaEggs: yieldAmount,
+      },
+      now,
+    ),
+    transactions: appendTransaction(
+      state,
+      {
+        type: 'collect',
+        title: 'Collected Eggs',
+        detail: `${yieldAmount} ${yieldAmount === 1 ? 'egg' : 'eggs'} moved to basket`,
+        amountCoins: 0,
+        eggs: yieldAmount,
+        status: 'Completed',
+      },
+      now,
+    ),
+  };
+  return { ok: true, collected: yieldAmount, state: next };
+}
+
+export const EGG_STORES: EggStore[] = [
+  {
+    id: 'village-mart',
+    name: 'Village Egg Mart',
+    tagline: 'Instant pickup for daily small baskets.',
+    pricePerEgg: 12,
+    minEggs: 1,
+    badge: 'Instant Pickup',
+    surfaceClass: 'surface-teal',
+    textClass: 'text-white',
+  },
+  {
+    id: 'city-fresh',
+    name: 'City Fresh Grocers',
+    tagline: 'Neighborhood grocery buyer with higher payout.',
+    pricePerEgg: 15,
+    minEggs: 5,
+    badge: 'Popular Rate',
+    surfaceClass: 'surface-green',
+    textClass: 'text-white',
+  },
+  {
+    id: 'chief-wholesale',
+    name: 'Rich Wholesale Market',
+    tagline: 'Best bulk buyer payout for larger harvests.',
+    pricePerEgg: 18,
+    minEggs: 10,
+    badge: 'Best Value',
+    surfaceClass: 'surface-amber',
+    textClass: 'text-[#4d2100]',
+  },
+];
+
+export function getEggStoreById(storeId: EggStoreId): EggStore | undefined {
+  return EGG_STORES.find((s) => s.id === storeId);
+}
+
+export function addToCart(cart: CartItem[], breedId: HenBreedId, qty = 1): CartItem[] {
+  const breed = getBreedById(breedId);
+  if (!breed) return cart;
+  const cleanQty = Math.min(20, Math.max(1, Math.floor(qty)));
+  const existing = cart.find((item) => item.breedId === breedId);
+  if (existing) {
+    return cart.map((item) =>
+      item.breedId === breedId
+        ? { ...item, qty: Math.min(20, item.qty + cleanQty) }
+        : item,
+    );
+  }
+  return [
+    ...cart,
+    {
+      breedId: breed.id,
+      name: breed.name,
+      unitPrice: breed.costCoins,
+      qty: cleanQty,
+      imageUrl: breed.imageUrl,
+    },
+  ];
+}
+
+export function updateCartItemQty(cart: CartItem[], breedId: HenBreedId, nextQty: number): CartItem[] {
+  const clean = Math.floor(nextQty);
+  if (clean <= 0) {
+    return cart.filter((item) => item.breedId !== breedId);
+  }
+  return cart.map((item) =>
+    item.breedId === breedId ? { ...item, qty: Math.min(20, clean) } : item,
+  );
+}
+
+export function removeFromCart(cart: CartItem[], breedId: HenBreedId): CartItem[] {
+  return cart.filter((item) => item.breedId !== breedId);
+}
+
+export function getCartTotals(cart: CartItem[]): { totalQty: number; totalAmount: number } {
+  return cart.reduce(
+    (acc, item) => ({
+      totalQty: acc.totalQty + item.qty,
+      totalAmount: acc.totalAmount + item.unitPrice * item.qty,
+    }),
+    { totalQty: 0, totalAmount: 0 },
+  );
+}
+
+export function sellEggsToStore(
+  state: FarmState,
+  storeId: EggStoreId,
+  quantity?: number,
+  now = Date.now(),
+): { ok: boolean; sold: number; earned: number; storeName: string; error?: string; state: FarmState } {
+  const store = getEggStoreById(storeId);
+  if (!store) {
+    return {
+      ok: false,
+      sold: 0,
+      earned: 0,
+      storeName: '',
+      error: 'Selected egg store was not found.',
+      state,
+    };
+  }
+  if (state.eggBasket <= 0) {
+    return {
+      ok: false,
+      sold: 0,
+      earned: 0,
+      storeName: store.name,
+      error: 'Your egg basket is empty. Collect eggs from your hens first.',
+      state,
+    };
+  }
+  const sold = quantity === undefined ? state.eggBasket : Math.floor(quantity);
+  if (!Number.isFinite(sold) || sold < 1 || sold > state.eggBasket) {
+    return {
+      ok: false,
+      sold: 0,
+      earned: 0,
+      storeName: store.name,
+      error: `Enter an egg amount between 1 and ${state.eggBasket}.`,
+      state,
+    };
+  }
+  if (sold < store.minEggs) {
+    return {
+      ok: false,
+      sold: 0,
+      earned: 0,
+      storeName: store.name,
+      error: `${store.name} requires at least ${store.minEggs} eggs per sale.`,
+      state,
+    };
+  }
+  const earned = sold * store.pricePerEgg;
+  const currentWithdrawable =
+    typeof state.withdrawableCoins === 'number' ? state.withdrawableCoins : 0;
+  const next: FarmState = {
+    ...state,
+    eggBasket: state.eggBasket - sold,
+    coins: state.coins + earned,
+    withdrawableCoins: currentWithdrawable + earned,
+    totalEarnedCoins: state.totalEarnedCoins + earned,
+    activity: appendActivity(
+      state,
+      {
+        message: `Sold ${sold} eggs to ${store.name} (+${earned} withdrawable).`,
+        deltaCoins: earned,
+        deltaEggs: -sold,
+      },
+      now,
+    ),
+    transactions: appendTransaction(
+      state,
+      {
+        type: 'sell',
+        title: `Sold to ${store.name}`,
+        detail: `${sold} eggs × ${store.pricePerEgg} PKR (Withdrawable)`,
+        amountCoins: earned,
+        eggs: -sold,
+        status: 'Completed',
+      },
+      now,
+    ),
+  };
+  return { ok: true, sold, earned, storeName: store.name, state: next };
+}
+
+export function sellEggs(
+  state: FarmState,
+  quantity?: number,
+  now = Date.now(),
+): { ok: boolean; sold: number; earned: number; error?: string; state: FarmState } {
+  const res = sellEggsToStore(state, 'village-mart', quantity, now);
+  return { ok: res.ok, sold: res.sold, earned: res.earned, error: res.error, state: res.state };
+}
+
+export function maskAccountReference(accountNumber: string): string {
+  const numClean = accountNumber.trim().replace(/[\s\-]/g, '');
+  if (!numClean) return '****';
+  return numClean.length > 4 ? `••••${numClean.slice(-4)}` : numClean;
+}
+
+export function addDemoDeposit(
+  state: FarmState,
+  rawAmount: number,
+  method: PaymentMethod,
+  referenceNote: string,
+  now = Date.now(),
+): { ok: boolean; error?: string; state: FarmState } {
+  const amount = Math.floor(rawAmount);
+  if (!Number.isFinite(amount) || amount < MIN_DEPOSIT_COINS) {
+    return {
+      ok: false,
+      error: `Minimum deposit request is ${MIN_DEPOSIT_COINS} coins.`,
+      state,
+    };
+  }
+  if (amount > MAX_DEPOSIT_COINS) {
+    return {
+      ok: false,
+      error: `Maximum deposit per entry is ${MAX_DEPOSIT_COINS} coins.`,
+      state,
+    };
+  }
+  const trimmedNote = referenceNote.trim() || 'Deposit request';
+  const next: FarmState = {
+    ...state,
+    coins: state.coins + amount,
+    totalEarnedCoins: state.totalEarnedCoins + amount,
+    activity: appendActivity(
+      state,
+      {
+        message: `Added ${amount} Farm Coins via ${method}.`,
+        deltaCoins: amount,
+      },
+      now,
+    ),
+    transactions: appendTransaction(
+      state,
+      {
+        type: 'deposit',
+        title: 'Deposit Request',
+        detail: `${method} · ${trimmedNote}`,
+        amountCoins: amount,
+        method,
+        status: 'Completed',
+      },
+      now,
+    ),
+  };
+  return { ok: true, state: next };
+}
+
+export function requestPendingWithdrawal(
+  state: FarmState,
+  rawAmount: number,
+  method: PaymentMethod,
+  accountHolder: string,
+  accountNumber: string,
+  now = Date.now(),
+): { ok: boolean; error?: string; state: FarmState } {
+  const amount = Math.floor(rawAmount);
+  if (!Number.isFinite(amount) || amount < MIN_WITHDRAW_COINS) {
+    return {
+      ok: false,
+      error: `Minimum withdrawal is ${MIN_WITHDRAW_COINS} PKR/Coins.`,
+      state,
+    };
+  }
+  const withdrawable =
+    typeof state.withdrawableCoins === 'number' ? state.withdrawableCoins : 0;
+  if (amount > withdrawable) {
+    return {
+      ok: false,
+      error: `Only ${withdrawable} PKR/Coins from egg store sales are eligible for withdrawal. Sell eggs to a store first.`,
+      state,
+    };
+  }
+  const holder = accountHolder.trim();
+  if (holder.length < 2) {
+    return { ok: false, error: 'Please enter the account holder name.', state };
+  }
+  const numClean = accountNumber.trim().replace(/[\s\-]/g, '');
+  if (numClean.length < 4) {
+    return { ok: false, error: 'Please enter at least the last 4 digits or account number.', state };
+  }
+  const masked = maskAccountReference(accountNumber);
+  const next: FarmState = {
+    ...state,
+    coins: Math.max(0, state.coins - amount),
+    withdrawableCoins: withdrawable - amount,
+    totalWithdrawnCoins: state.totalWithdrawnCoins + amount,
+    pendingWithdrawCoins: state.pendingWithdrawCoins + amount,
+    activity: appendActivity(
+      state,
+      {
+        message: `Pending withdrawal submitted for ${amount} PKR/Coins (${method}).`,
+        deltaCoins: -amount,
+      },
+      now,
+    ),
+    transactions: appendTransaction(
+      state,
+      {
+        type: 'withdraw',
+        title: 'Pending Withdrawal',
+        detail: `${method} · ${holder} (${masked})`,
+        amountCoins: -amount,
+        method,
+        status: 'Pending Withdrawal',
+      },
+      now,
+    ),
+  };
+  return { ok: true, state: next };
+}
+
+export function requestDemoWithdraw(
+  state: FarmState,
+  rawAmount: number,
+  method: PaymentMethod,
+  accountHolder: string,
+  accountNumber: string,
+  now = Date.now(),
+): { ok: boolean; error?: string; state: FarmState } {
+  const amount = Math.floor(rawAmount);
+  if (!Number.isFinite(amount) || amount < MIN_WITHDRAW_COINS) {
+    return {
+      ok: false,
+      error: `Minimum withdraw request is ${MIN_WITHDRAW_COINS} coins.`,
+      state,
+    };
+  }
+  if (amount > state.coins) {
+    return {
+      ok: false,
+      error: `Insufficient balance. You have ${state.coins} Coins available.`,
+      state,
+    };
+  }
+  const holder = accountHolder.trim();
+  if (holder.length < 2) {
+    return { ok: false, error: 'Please enter the account holder name.', state };
+  }
+  const numClean = accountNumber.trim().replace(/[\s\-]/g, '');
+  if (numClean.length < 4) {
+    return { ok: false, error: 'Please enter at least the last 4 digits or account number.', state };
+  }
+  const masked = maskAccountReference(accountNumber);
+  const next: FarmState = {
+    ...state,
+    coins: state.coins - amount,
+    totalWithdrawnCoins: state.totalWithdrawnCoins + amount,
+    pendingWithdrawCoins: state.pendingWithdrawCoins + amount,
+    activity: appendActivity(
+      state,
+      {
+        message: `Submitted withdraw request for ${amount} coins (${method}).`,
+        deltaCoins: -amount,
+      },
+      now,
+    ),
+    transactions: appendTransaction(
+      state,
+      {
+        type: 'withdraw',
+        title: 'Pending Withdrawal',
+        detail: `${method} · ${holder} (${masked})`,
+        amountCoins: -amount,
+        method,
+        status: 'Pending Withdrawal',
+      },
+      now,
+    ),
+  };
+  return { ok: true, state: next };
+}
+
+export function claimDailyBonus(
+  state: FarmState,
+  now = Date.now(),
+): { ok: boolean; error?: string; state: FarmState } {
+  const today = formatDayKey(now);
+  if (state.lastCheckInDay === today) {
+    return {
+      ok: false,
+      error: 'You already claimed today’s daily bonus. Come back tomorrow!',
+      state,
+    };
+  }
+  const next: FarmState = {
+    ...state,
+    coins: state.coins + DAILY_BONUS_COINS,
+    totalEarnedCoins: state.totalEarnedCoins + DAILY_BONUS_COINS,
+    lastCheckInDay: today,
+    activity: appendActivity(
+      state,
+      {
+        message: `Claimed daily check-in bonus (+${DAILY_BONUS_COINS} Demo Coins).`,
+        deltaCoins: DAILY_BONUS_COINS,
+      },
+      now,
+    ),
+    transactions: appendTransaction(
+      state,
+      {
+        type: 'bonus',
+        title: 'Daily Check-In Bonus',
+        detail: `Checked in on ${today}`,
+        amountCoins: DAILY_BONUS_COINS,
+        status: 'Completed',
+      },
+      now,
+    ),
+  };
+  return { ok: true, state: next };
+}
+
+export function feedFlock(
+  state: FarmState,
+  now = Date.now(),
+): { ok: boolean; error?: string; state: FarmState } {
+  if (state.coins < FEED_COST_COINS) {
+    return {
+      ok: false,
+      error: `You need ${FEED_COST_COINS} Demo Coins for a bag of grain feed.`,
+      state,
+    };
+  }
+  const bonusEgg = getTotalHens(state) > 0 ? 1 : 0;
+  const next: FarmState = {
+    ...state,
+    coins: state.coins - FEED_COST_COINS,
+    happiness: Math.min(100, state.happiness + 15),
+    feedCount: state.feedCount + 1,
+    pendingEggs: state.pendingEggs + bonusEgg,
+    lastFedAt: now,
+    activity: appendActivity(
+      state,
+      {
+        message: bonusEgg
+          ? 'Scattered golden grain feed. Flock happiness boosted & +1 bonus egg laid.'
+          : 'Scattered golden grain feed around the yard.',
+        deltaCoins: -FEED_COST_COINS,
+      },
+      now,
+    ),
+    transactions: appendTransaction(
+      state,
+      {
+        type: 'feed',
+        title: 'Grain Feed Bag',
+        detail: bonusEgg ? '+15% happiness & +1 bonus egg' : '+15% happiness',
+        amountCoins: -FEED_COST_COINS,
+        status: 'Completed',
+      },
+      now,
+    ),
+  };
+  return { ok: true, state: next };
+}
+
+export function refreshCoopWater(
+  state: FarmState,
+  now = Date.now(),
+): { ok: boolean; state: FarmState } {
+  const next: FarmState = {
+    ...state,
+    happiness: Math.min(100, state.happiness + 8),
+    waterRefreshes: state.waterRefreshes + 1,
+    activity: appendActivity(
+      state,
+      {
+        message: 'Refilled fresh spring water drinkers for your flock.',
+      },
+      now,
+    ),
+  };
+  return { ok: true, state: next };
+}

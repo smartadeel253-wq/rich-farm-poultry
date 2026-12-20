@@ -1,0 +1,511 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Reusable Hardened Primitives
+    // ------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() &&
+        request.auth.token.email == 'smartsameer015@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string &&
+        id.size() >= 1 &&
+        id.size() <= 128 &&
+        id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalUid(val) {
+      return val is string &&
+        val.size() <= 128 &&
+        (val.size() == 0 || val.matches('^[a-zA-Z0-9_\\-]+$'));
+    }
+
+    // ------------------------------------------------------------------
+    // Validation Blueprints (synced with firebase-blueprint.json)
+    // ------------------------------------------------------------------
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'username', 'usernameKey', 'whatsapp', 'email',
+          'referralCode', 'referredByCode', 'referredByUid',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'username', 'usernameKey', 'whatsapp', 'email',
+          'referralCode', 'referredByCode', 'referredByUid',
+          'createdAt', 'updatedAt', 'lastLoginAt', 'loginCount'
+        ]) &&
+        data.uid is string && data.uid == request.auth.uid &&
+        isValidId(data.uid) &&
+        isValidBoundedString(data.username, 3, 20) &&
+        data.username.matches('^[a-zA-Z0-9]+$') &&
+        isValidBoundedString(data.usernameKey, 3, 20) &&
+        data.usernameKey.matches('^[a-z0-9]+$') &&
+        isValidBoundedString(data.whatsapp, 7, 25) &&
+        data.whatsapp.matches('^[0-9+\\-\\s()]+$') &&
+        isValidBoundedString(data.email, 3, 120) &&
+        isValidBoundedString(data.referralCode, 5, 24) &&
+        data.referralCode.matches('^[A-Z0-9\\-]+$') &&
+        isValidBoundedString(data.referredByCode, 0, 24) &&
+        isValidOptionalUid(data.referredByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        (!('lastLoginAt' in data) || data.lastLoginAt is timestamp) &&
+        (!('loginCount' in data) || (data.loginCount is int && data.loginCount >= 0 && data.loginCount <= 1000000));
+    }
+
+    function isValidReferralLookup(data, code) {
+      return data.keys().hasAll([
+          'code', 'ownerUid', 'ownerUsername',
+          'uplineL2Uid', 'uplineL3Uid', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'code', 'ownerUid', 'ownerUsername',
+          'uplineL2Uid', 'uplineL3Uid', 'createdAt'
+        ]) &&
+        data.code is string && data.code == code &&
+        isValidBoundedString(data.code, 5, 24) &&
+        data.code.matches('^[A-Z0-9\\-]+$') &&
+        data.ownerUid is string && data.ownerUid == request.auth.uid &&
+        isValidId(data.ownerUid) &&
+        isValidBoundedString(data.ownerUsername, 3, 20) &&
+        data.ownerUsername.matches('^[a-zA-Z0-9]+$') &&
+        isValidOptionalUid(data.uplineL2Uid) &&
+        isValidOptionalUid(data.uplineL3Uid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidTeamEdge(data) {
+      return data.keys().hasAll([
+          'referrerUid', 'memberUid', 'memberUsername',
+          'referralCode', 'level', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'referrerUid', 'memberUid', 'memberUsername',
+          'referralCode', 'level', 'createdAt'
+        ]) &&
+        isValidId(data.referrerUid) &&
+        data.memberUid is string && data.memberUid == request.auth.uid &&
+        isValidId(data.memberUid) &&
+        data.referrerUid != data.memberUid &&
+        isValidBoundedString(data.memberUsername, 3, 20) &&
+        data.memberUsername.matches('^[a-zA-Z0-9]+$') &&
+        isValidBoundedString(data.referralCode, 5, 24) &&
+        data.referralCode.matches('^[A-Z0-9\\-]+$') &&
+        data.level is int && data.level in [1, 2, 3] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidOwnedHens(hens) {
+      return hens is map &&
+        hens.keys().hasAll(['classic-white', 'golden-layer', 'brahma-queen', 'alpha-royal']) &&
+        hens.keys().hasOnly(['classic-white', 'golden-layer', 'brahma-queen', 'alpha-royal']) &&
+        hens['classic-white'] is int && hens['classic-white'] >= 0 && hens['classic-white'] <= 10000 &&
+        hens['golden-layer'] is int && hens['golden-layer'] >= 0 && hens['golden-layer'] <= 10000 &&
+        hens['brahma-queen'] is int && hens['brahma-queen'] >= 0 && hens['brahma-queen'] <= 10000 &&
+        hens['alpha-royal'] is int && hens['alpha-royal'] >= 0 && hens['alpha-royal'] <= 10000;
+    }
+
+    function isValidFarmState(data, uid) {
+      return data.keys().hasAll([
+          'ownerUid', 'coins', 'eggBasket', 'pendingEggs',
+          'totalEggsCollected', 'totalEarnedCoins', 'totalWithdrawnCoins',
+          'pendingWithdrawCoins', 'happiness', 'feedCount', 'waterRefreshes',
+          'ownedHens', 'lastCollectedAt', 'lastFedAt', 'lastCheckInDay', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'coins', 'withdrawableCoins', 'eggBasket', 'pendingEggs',
+          'totalEggsCollected', 'totalEarnedCoins', 'totalWithdrawnCoins',
+          'pendingWithdrawCoins', 'happiness', 'feedCount', 'waterRefreshes',
+          'ownedHens', 'lastCollectedAt', 'lastFedAt', 'lastCheckInDay', 'updatedAt'
+        ]) &&
+        data.ownerUid is string && data.ownerUid == uid &&
+        isValidId(data.ownerUid) &&
+        data.coins is number && data.coins >= 0 && data.coins <= 100000000 &&
+        (!('withdrawableCoins' in data) || (data.withdrawableCoins is number && data.withdrawableCoins >= 0 && data.withdrawableCoins <= 100000000)) &&
+        data.eggBasket is number && data.eggBasket >= 0 && data.eggBasket <= 1000000 &&
+        data.pendingEggs is number && data.pendingEggs >= 0 && data.pendingEggs <= 1000000 &&
+        data.totalEggsCollected is number && data.totalEggsCollected >= 0 && data.totalEggsCollected <= 10000000 &&
+        data.totalEarnedCoins is number && data.totalEarnedCoins >= 0 && data.totalEarnedCoins <= 100000000 &&
+        data.totalWithdrawnCoins is number && data.totalWithdrawnCoins >= 0 && data.totalWithdrawnCoins <= 100000000 &&
+        data.pendingWithdrawCoins is number && data.pendingWithdrawCoins >= 0 && data.pendingWithdrawCoins <= 100000000 &&
+        data.happiness is number && data.happiness >= 0 && data.happiness <= 100 &&
+        data.feedCount is number && data.feedCount >= 0 && data.feedCount <= 1000000 &&
+        data.waterRefreshes is number && data.waterRefreshes >= 0 && data.waterRefreshes <= 1000000 &&
+        isValidOwnedHens(data.ownedHens) &&
+        data.lastCollectedAt is number && data.lastCollectedAt >= 0 &&
+        data.lastFedAt is number && data.lastFedAt >= 0 &&
+        isValidBoundedString(data.lastCheckInDay, 0, 16) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFarmTransaction(data, uid) {
+      return data.keys().hasAll([
+          'ownerUid', 'type', 'title', 'detail', 'amountCoins',
+          'eggs', 'method', 'status', 'timestampMs', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'type', 'title', 'detail', 'amountCoins',
+          'eggs', 'method', 'status', 'timestampMs', 'createdAt'
+        ]) &&
+        data.ownerUid is string && data.ownerUid == uid &&
+        data.type in ['buy', 'sell', 'deposit', 'withdraw', 'feed', 'bonus', 'collect'] &&
+        isValidBoundedString(data.title, 1, 80) &&
+        isValidBoundedString(data.detail, 1, 200) &&
+        data.amountCoins is number && data.amountCoins >= -1000000 && data.amountCoins <= 1000000 &&
+        data.eggs is number && data.eggs >= -100000 && data.eggs <= 100000 &&
+        isValidBoundedString(data.method, 0, 40) &&
+        data.status in [
+          'Completed', 'Pending Review', 'Pending Withdrawal',
+          'Pending Integration', 'Pending Easypaisa Verification',
+          'Approved', 'Paid', 'Rejected', 'Cancelled'
+        ] &&
+        data.timestampMs is number && data.timestampMs >= 0 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidHenOrder(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'username', 'items', 'totalQty', 'totalAmount',
+          'paymentMethod', 'trxReference', 'mobileHint', 'status',
+          'timestampMs', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'username', 'items', 'totalQty', 'totalAmount',
+          'paymentMethod', 'trxReference', 'mobileHint', 'status',
+          'timestampMs', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerUid) &&
+        isValidBoundedString(data.username, 3, 20) &&
+        data.username.matches('^[a-zA-Z0-9]+$') &&
+        data.items is list && data.items.size() >= 1 && data.items.size() <= 10 &&
+        data.items[0] is map &&
+        data.totalQty is number && data.totalQty >= 1 && data.totalQty <= 200 &&
+        data.totalAmount is number && data.totalAmount >= 100 && data.totalAmount <= 200000 &&
+        data.paymentMethod == 'Easypaisa' &&
+        isValidBoundedString(data.trxReference, 0, 64) &&
+        isValidBoundedString(data.mobileHint, 0, 24) &&
+        data.status in ['Pending Easypaisa Verification', 'Paid', 'Cancelled'] &&
+        data.timestampMs is number && data.timestampMs >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDepositRequest(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'username', 'method', 'amountCoins',
+          'trxReference', 'note', 'status', 'timestampMs',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'username', 'method', 'amountCoins',
+          'trxReference', 'note', 'status', 'timestampMs',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerUid) &&
+        isValidBoundedString(data.username, 3, 20) &&
+        data.username.matches('^[a-zA-Z0-9]+$') &&
+        data.method in ['Easypaisa (Coming Soon)', 'JazzCash', 'Bank Transfer'] &&
+        data.amountCoins is number && data.amountCoins >= 50 && data.amountCoins <= 10000 &&
+        isValidBoundedString(data.trxReference, 0, 64) &&
+        isValidBoundedString(data.note, 0, 160) &&
+        data.status in ['Pending Integration', 'Approved', 'Rejected'] &&
+        data.timestampMs is number && data.timestampMs >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWithdrawRequest(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'username', 'method', 'amountCoins',
+          'accountHolder', 'accountMasked', 'status', 'timestampMs',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'username', 'method', 'amountCoins',
+          'accountHolder', 'accountMasked', 'status', 'timestampMs',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerUid) &&
+        isValidBoundedString(data.username, 3, 20) &&
+        data.username.matches('^[a-zA-Z0-9]+$') &&
+        data.method in ['Easypaisa (Coming Soon)', 'JazzCash', 'Bank Transfer'] &&
+        data.amountCoins is number && data.amountCoins >= 1 && data.amountCoins <= 1000000 &&
+        isValidBoundedString(data.accountHolder, 2, 80) &&
+        isValidBoundedString(data.accountMasked, 4, 32) &&
+        data.status in ['Pending Withdrawal', 'Pending Review', 'Approved', 'Rejected'] &&
+        data.timestampMs is number && data.timestampMs >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAppSettings(data) {
+      return data.keys().hasAll([
+          'henPriceRs', 'dailyEggsPerHen', 'referEggsBonus',
+          'easyPaisaAccountName', 'easyPaisaAccountNumber',
+          'ceoWhatsappNumber', 'whatsappChannelUrl', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'henPriceRs', 'dailyEggsPerHen', 'referEggsBonus',
+          'easyPaisaAccountName', 'easyPaisaAccountNumber',
+          'ceoWhatsappNumber', 'whatsappChannelUrl', 'updatedAt'
+        ]) &&
+        data.henPriceRs is number && data.henPriceRs >= 50 && data.henPriceRs <= 100000 &&
+        data.dailyEggsPerHen is number && data.dailyEggsPerHen >= 0 && data.dailyEggsPerHen <= 50 &&
+        data.referEggsBonus is number && data.referEggsBonus >= 0 && data.referEggsBonus <= 50 &&
+        isValidBoundedString(data.easyPaisaAccountName, 1, 80) &&
+        isValidBoundedString(data.easyPaisaAccountNumber, 4, 30) &&
+        isValidBoundedString(data.ceoWhatsappNumber, 7, 25) &&
+        isValidBoundedString(data.whatsappChannelUrl, 0, 200) &&
+        data.updatedAt is timestamp;
+    }
+
+    // ------------------------------------------------------------------
+    // /users/{uid} — Strict PII Isolation (admin-only list)
+    // ------------------------------------------------------------------
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) &&
+        isOwner(uid) &&
+        isValidUserProfile(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(uid) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().referralCode == existing().referralCode &&
+        incoming().referredByCode == existing().referredByCode &&
+        incoming().referredByUid == existing().referredByUid &&
+        incoming().updatedAt == request.time &&
+        (
+          (isOwner(uid) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'whatsapp', 'username', 'usernameKey', 'updatedAt', 'lastLoginAt', 'loginCount'
+            ])) ||
+          isAdmin()
+        );
+    }
+
+    // ------------------------------------------------------------------
+    // /referrals/{referralCode} — Public-safe invite lookup (no PII, no list)
+    // ------------------------------------------------------------------
+    match /referrals/{referralCode} {
+      allow get: if isValidId(referralCode) && isVerifiedUser();
+      allow create: if isValidId(referralCode) &&
+        isVerifiedUser() &&
+        isValidReferralLookup(incoming(), referralCode) &&
+        incoming().createdAt == request.time;
+    }
+
+    // ------------------------------------------------------------------
+    // /teamEdges/{edgeId} — Verified referral network edges
+    // ------------------------------------------------------------------
+    match /teamEdges/{edgeId} {
+      allow get: if isValidId(edgeId) && isVerifiedUser() && (
+        existing().referrerUid == request.auth.uid ||
+        existing().memberUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        existing().referrerUid == request.auth.uid ||
+        existing().memberUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isValidId(edgeId) &&
+        isVerifiedUser() &&
+        isValidTeamEdge(incoming()) &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/referrals/$(incoming().referralCode)) &&
+        (
+          (incoming().level == 1 &&
+            get(/databases/$(database)/documents/referrals/$(incoming().referralCode)).data.ownerUid == incoming().referrerUid) ||
+          (incoming().level == 2 &&
+            get(/databases/$(database)/documents/referrals/$(incoming().referralCode)).data.uplineL2Uid == incoming().referrerUid) ||
+          (incoming().level == 3 &&
+            get(/databases/$(database)/documents/referrals/$(incoming().referralCode)).data.uplineL3Uid == incoming().referrerUid)
+        );
+    }
+
+    // ------------------------------------------------------------------
+    // /farms/{uid} — Compact live farm state (owner + admin list/update)
+    // ------------------------------------------------------------------
+    match /farms/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) &&
+        isOwner(uid) &&
+        isValidFarmState(incoming(), uid) &&
+        incoming().coins == 0 &&
+        (!('withdrawableCoins' in incoming()) || incoming().withdrawableCoins == 0) &&
+        incoming().eggBasket == 0 &&
+        incoming().pendingEggs == 0 &&
+        incoming().totalEggsCollected == 0 &&
+        incoming().ownedHens['classic-white'] == 0 &&
+        incoming().ownedHens['golden-layer'] == 0 &&
+        incoming().ownedHens['brahma-queen'] == 0 &&
+        incoming().ownedHens['alpha-royal'] == 0 &&
+        incoming().totalEarnedCoins == 0 &&
+        incoming().totalWithdrawnCoins == 0 &&
+        incoming().pendingWithdrawCoins == 0 &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(uid) &&
+        isValidFarmState(incoming(), uid) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().updatedAt == request.time &&
+        (
+          (isOwner(uid) &&
+            incoming().totalEarnedCoins >= existing().totalEarnedCoins &&
+            incoming().totalWithdrawnCoins >= existing().totalWithdrawnCoins &&
+            incoming().coins <= existing().coins + 10000 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'coins', 'withdrawableCoins', 'eggBasket', 'pendingEggs', 'totalEggsCollected',
+              'totalEarnedCoins', 'totalWithdrawnCoins', 'pendingWithdrawCoins',
+              'happiness', 'feedCount', 'waterRefreshes', 'ownedHens',
+              'lastCollectedAt', 'lastFedAt', 'lastCheckInDay', 'updatedAt'
+            ])) ||
+          isAdmin()
+        );
+
+      // Master Gate: Immutable Transaction Ledger Subcollection
+      match /transactions/{txId} {
+        allow get: if isValidId(uid) && isValidId(txId) && (isOwner(uid) || isAdmin());
+        allow list: if isVerifiedUser() && (request.auth.uid == uid || isAdmin());
+        allow create: if isValidId(uid) && isValidId(txId) &&
+          (isOwner(uid) || isAdmin()) &&
+          isValidFarmTransaction(incoming(), uid) &&
+          incoming().createdAt == request.time &&
+          existsAfter(/databases/$(database)/documents/farms/$(uid));
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // /henOrders/{orderId} — Cart Checkout Orders (Easypaisa Placeholder)
+    // ------------------------------------------------------------------
+    match /henOrders/{orderId} {
+      allow get: if isValidId(orderId) && isVerifiedUser() && (
+        existing().ownerUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        existing().ownerUid == request.auth.uid || isAdmin()
+      );
+      allow create: if isValidId(orderId) &&
+        isVerifiedUser() &&
+        isValidHenOrder(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().status == 'Pending Easypaisa Verification' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/farms/$(request.auth.uid));
+      allow update: if isValidId(orderId) &&
+        isValidHenOrder(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isAdmin() &&
+        existing().status == 'Pending Easypaisa Verification' &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+    }
+
+    // ------------------------------------------------------------------
+    // /depositRequests/{requestId} — Easypaisa Integration Placeholder
+    // ------------------------------------------------------------------
+    match /depositRequests/{requestId} {
+      allow get: if isValidId(requestId) && isVerifiedUser() && (
+        existing().ownerUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        existing().ownerUid == request.auth.uid || isAdmin()
+      );
+      allow create: if isValidId(requestId) &&
+        isVerifiedUser() &&
+        isValidDepositRequest(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().status == 'Pending Integration' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(requestId) &&
+        isValidDepositRequest(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isAdmin() &&
+        existing().status == 'Pending Integration' &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'updatedAt']);
+    }
+
+    // ------------------------------------------------------------------
+    // /withdrawRequests/{requestId} — Persistent Pending Withdrawals
+    // ------------------------------------------------------------------
+    match /withdrawRequests/{requestId} {
+      allow get: if isValidId(requestId) && isVerifiedUser() && (
+        existing().ownerUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        existing().ownerUid == request.auth.uid || isAdmin()
+      );
+      allow create: if isValidId(requestId) &&
+        isVerifiedUser() &&
+        isValidWithdrawRequest(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().status == 'Pending Withdrawal' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/farms/$(request.auth.uid)) &&
+        getAfter(/databases/$(database)/documents/farms/$(request.auth.uid)).data.pendingWithdrawCoins ==
+          get(/databases/$(database)/documents/farms/$(request.auth.uid)).data.pendingWithdrawCoins + incoming().amountCoins;
+      allow update: if isValidId(requestId) &&
+        isValidWithdrawRequest(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isAdmin() &&
+        existing().status in ['Pending Withdrawal', 'Pending Review'] &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+    }
+
+    // ------------------------------------------------------------------
+    // /settings/{settingId} — Public Store Config (Admin Write Only)
+    // ------------------------------------------------------------------
+    match /settings/{settingId} {
+      allow get: if settingId == 'public';
+      allow create, update: if settingId == 'public' &&
+        isAdmin() &&
+        isValidAppSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+    }
+  }
+}

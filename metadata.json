@@ -1,0 +1,6 @@
+{
+  "name": "Alpha Poultry Farm",
+  "description": "Welcome to Alpha Poultry Farm — register or log in to start your farm journey, explore Farmi Hens, collect farm-fresh eggs, and care for your flock.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
