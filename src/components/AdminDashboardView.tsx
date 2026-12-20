@@ -23,7 +23,6 @@ import {
   LogIn,
 } from 'lucide-react';
 import {
-  ADMIN_EMAIL,
   AppSettings,
   DEFAULT_APP_SETTINGS,
   DepositRequestRecord,
@@ -361,7 +360,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             {firebaseEmail && (
               <div className="rounded-xl bg-[#fff0ec] border border-[#e0705a] px-3.5 py-2.5 text-xs text-[#8f2410] font-semibold">
                 Signed in as <strong>{firebaseEmail}</strong>, which is not authorized for admin
-                controls. Switch to <strong>{ADMIN_EMAIL}</strong>.
+                controls. Please switch to the authorized owner Google account.
               </div>
             )}
 

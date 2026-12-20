@@ -98,3 +98,60 @@ export function loadFarmState(usernameKey: string): FarmState {
 export function saveFarmState(usernameKey: string, state: FarmState): void {
   safeWriteJson(`${FARM_STATE_PREFIX}${usernameKey}`, state);
 }
+
+const PENDING_REF_KEY = 'rich_poultry_pending_ref_v1';
+
+export function savePendingReferralCode(code: string | null): void {
+  try {
+    if (!code || !code.trim()) {
+      window.localStorage.removeItem(PENDING_REF_KEY);
+    } else {
+      window.localStorage.setItem(PENDING_REF_KEY, code.trim().toUpperCase().slice(0, 24));
+    }
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function loadPendingReferralCode(): string | null {
+  try {
+    const raw = window.localStorage.getItem(PENDING_REF_KEY);
+    return raw && raw.trim().length >= 5 ? raw.trim().toUpperCase().slice(0, 24) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearPendingReferralCode(): void {
+  try {
+    window.localStorage.removeItem(PENDING_REF_KEY);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export async function copyTextWithFallback(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fallback below for iframe / restricted clipboard environments.
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-9999px';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}

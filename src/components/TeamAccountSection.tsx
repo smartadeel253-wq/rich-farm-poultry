@@ -20,8 +20,10 @@ import {
   SITE_DOMAIN,
   TeamSummary,
   buildReferralUrl,
+  getActiveReferralOrigin,
   getTotalHens,
 } from '../utils/farmLogic';
+import { copyTextWithFallback } from '../utils/storage';
 
 interface TeamSectionProps {
   user: FarmUserAccount;
@@ -37,19 +39,17 @@ export const TeamSection: React.FC<TeamSectionProps> = ({
   onOpenWhatsAppChannel,
 }) => {
   const [copied, setCopied] = useState(false);
-  const inviteUrl = buildReferralUrl(user.referralCode);
+  const inviteUrl = buildReferralUrl(user.referralCode, getActiveReferralOrigin());
   const shareUrl = `https://wa.me/?text=${encodeURIComponent(
     `Join Rich Poultry Farm (${SITE_DOMAIN}) using my invite link: ${inviteUrl}`,
   )}`;
 
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(inviteUrl);
-    } catch {
-      // Ignore clipboard failure quietly.
+    const ok = await copyTextWithFallback(inviteUrl);
+    if (ok) {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
     }
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 2000);
   };
 
   return (

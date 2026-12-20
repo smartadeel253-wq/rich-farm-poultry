@@ -1,7 +1,7 @@
 # Rich Poultry Farm — Firestore Security Specification
 
 ## 1. Data Invariants
-1. A `/users/{uid}` document contains PII (`whatsapp`, `email`) and may only be read or modified by its owner (`uid == request.auth.uid`) or verified admin (`smartsameer015@gmail.com`). Only the verified admin may `list` `/users`.
+1. A `/users/{uid}` document contains PII (`whatsapp`, `email`) and may only be read or modified by its owner (`uid == request.auth.uid`) or verified admin (`richpoultryfarm33@gmail.com`). Only the verified admin may `list` `/users`.
 2. A `/referrals/{referralCode}` document contains zero PII and links a referral code to its owner UID and optional verified upline UIDs (`uplineL2Uid`, `uplineL3Uid`). Only verified authenticated owners can create their own lookup document once; no updates or deletes by members.
 3. A `/teamEdges/{edgeId}` document must have `memberUid == request.auth.uid` on create and must reference an existing `/referrals/{referralCode}` document matching `referrerUid` (level 1), `uplineL2Uid` (level 2), or `uplineL3Uid` (level 3). Only `referrerUid`, `memberUid`, or verified admin can list/get an edge.
 4. A `/farms/{uid}` document is owned strictly by `uid == request.auth.uid`. Every numeric balance/counter stays non-negative within bounded ranges.
@@ -13,7 +13,7 @@
 ## 2. Dirty Dozen Malicious Payloads (All Must Return `PERMISSION_DENIED`)
 1. **Identity Spoofing on User Create**: `POST /users/victimUid` as `attackerUid` with `{ uid: "victimUid", ... }`.
 2. **Shadow Field Injection on User Create**: `POST /users/me` with extra field `isAdmin: true`.
-3. **Unverified Email Admin Spoof**: Token `{ email: "smartsameer015@gmail.com", email_verified: false }` attempting `GET /users/otherUid`.
+3. **Unverified Email Admin Spoof**: Token `{ email: "richpoultryfarm33@gmail.com", email_verified: false }` attempting `GET /users/otherUid`.
 4. **PII Blanket Read**: Non-owner authenticated user attempting `GET /users/otherUid` or `LIST /users`.
 5. **Immutable Field Tampering**: Owner updating `/users/me` to change `createdAt` or `referralCode`.
 6. **Referral Hijack**: Attacker creating `/referrals/EXISTING-1234` with `ownerUid: "attackerUid"`.

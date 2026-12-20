@@ -10,6 +10,7 @@ import { auth, googleProvider } from './lib/firebase';
 import { fetchPublicAppSettings, recordUserLogin } from './lib/adminService';
 import {
   completeUserOnboarding,
+  ensureReferralLookupExists,
   fetchUserProfile,
   loadTeamSummary,
   persistFarmMutation,
@@ -49,8 +50,11 @@ import {
   validateWhatsApp,
 } from './utils/farmLogic';
 import {
+  clearPendingReferralCode,
+  loadPendingReferralCode,
   loadSavedDeviceAccounts,
   removeSavedDeviceAccount,
+  savePendingReferralCode,
   upsertSavedDeviceAccount,
 } from './utils/storage';
 
@@ -106,7 +110,8 @@ function updateCanonicalAndSeo(route: AppRoute) {
 function referralFromQuery(): string | null {
   try {
     const ref = new URLSearchParams(window.location.search).get('ref');
-    return ref && ref.trim() ? ref.trim().slice(0, 24) : null;
+    const clean = ref ? ref.trim().toUpperCase().replace(/[^A-Z0-9\-]/g, '').slice(0, 24) : '';
+    return clean.length >= 5 ? clean : null;
   } catch {
     return null;
   }
@@ -114,7 +119,14 @@ function referralFromQuery(): string | null {
 
 export default function App() {
   const [route, setRoute] = useState<AppRoute>(() => routeFromPath());
-  const [referralCodeParam, setReferralCodeParam] = useState<string | null>(() => referralFromQuery());
+  const [referralCodeParam, setReferralCodeParam] = useState<string | null>(() => {
+    const fromUrl = referralFromQuery();
+    if (fromUrl) {
+      savePendingReferralCode(fromUrl);
+      return fromUrl;
+    }
+    return loadPendingReferralCode();
+  });
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [activeUser, setActiveUser] = useState<FarmUserAccount | null>(null);
@@ -181,8 +193,13 @@ export default function App() {
   const navigate = useCallback((next: AppRoute) => {
     setRoute(next);
     const nextPath = CANONICAL_PATH_MAP[next];
+    const storedRef =
+      (next === 'register' || next === 'login') ? loadPendingReferralCode() : null;
+    const targetUrl = storedRef
+      ? `${nextPath}?ref=${encodeURIComponent(storedRef)}`
+      : nextPath;
     try {
-      window.history.pushState({}, '', nextPath);
+      window.history.pushState({}, '', targetUrl);
     } catch {
       // Ignore history pushState restriction if any.
     }
@@ -192,7 +209,13 @@ export default function App() {
   useEffect(() => {
     const onPopState = () => {
       setRoute(routeFromPath());
-      setReferralCodeParam(referralFromQuery());
+      const fromUrl = referralFromQuery();
+      if (fromUrl) {
+        savePendingReferralCode(fromUrl);
+        setReferralCodeParam(fromUrl);
+      } else {
+        setReferralCodeParam(loadPendingReferralCode());
+      }
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -228,6 +251,7 @@ export default function App() {
           setPendingUser(null);
           upsertSavedDeviceAccount(profile.username, profile.usernameKey);
           setSavedAccounts(loadSavedDeviceAccounts());
+          void ensureReferralLookupExists(profile);
           void refreshTeam(user.uid);
           if (justSignedInRef.current) {
             const trig = justSignedInRef.current;
@@ -263,7 +287,8 @@ export default function App() {
   }, []);
 
   const isVerifiedAdmin = Boolean(
-    firebaseUser?.emailVerified && firebaseUser.email === ADMIN_EMAIL,
+    firebaseUser?.emailVerified &&
+      firebaseUser.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase(),
   );
 
   // Redirect unauthenticated dashboard visits
@@ -355,6 +380,8 @@ export default function App() {
       );
       setActiveUser(profile);
       setPendingUser(null);
+      clearPendingReferralCode();
+      setReferralCodeParam(null);
       if (saveOnDevice) {
         upsertSavedDeviceAccount(profile.username, profile.usernameKey);
         setSavedAccounts(loadSavedDeviceAccounts());
@@ -363,7 +390,11 @@ export default function App() {
       void refreshTeam(pendingUser.uid);
       navigate('dashboard');
       setWaPopup({ open: true, trigger: 'signup' });
-      showToast(`Welcome to ${SITE_NAME}, ${profile.username}!`);
+      showToast(
+        profile.referredByCode
+          ? `Welcome ${profile.username}! Joined via referral ${profile.referredByCode}.`
+          : `Welcome to ${SITE_NAME}, ${profile.username}!`,
+      );
       return { ok: true };
     } catch (error) {
       console.error(error);
@@ -654,8 +685,6 @@ export default function App() {
           onOpenWhatsAppChannel={() => setWaPopup({ open: true, trigger: 'manual' })}
           externalSupportModal={externalSupportModal}
           onClearExternalSupportModal={() => setExternalSupportModal(null)}
-          isAdmin={isVerifiedAdmin}
-          onOpenAdminPanel={() => navigate('admin')}
           appSettings={appSettings}
         />
       )}

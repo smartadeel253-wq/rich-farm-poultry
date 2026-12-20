@@ -36,9 +36,11 @@ import {
   WithdrawRequestRecord,
   buildReferralUrl,
   formatEggCountdown,
+  getActiveReferralOrigin,
   getEffectiveEggYield,
   getTotalHens,
 } from '../utils/farmLogic';
+import { copyTextWithFallback } from '../utils/storage';
 import { BrandMark, EggCrestIcon, FarmBarnIcon } from './BrandMark';
 import { WalletSection, WalletSubTab } from './WalletSection';
 import { AccountSection, TeamSection } from './TeamAccountSection';
@@ -98,8 +100,6 @@ interface DashboardViewProps {
   onOpenWhatsAppChannel: () => void;
   externalSupportModal?: SupportModalType;
   onClearExternalSupportModal?: () => void;
-  isAdmin?: boolean;
-  onOpenAdminPanel?: () => void;
   appSettings?: AppSettings;
 }
 
@@ -170,8 +170,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenWhatsAppChannel,
   externalSupportModal,
   onClearExternalSupportModal,
-  isAdmin,
-  onOpenAdminPanel,
 }) => {
   const [activeTab, setActiveTab] = useState<DashboardTab>('overview');
   const [walletSubTab, setWalletSubTab] = useState<WalletSubTab>('withdraw');
@@ -184,7 +182,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const totalHens = getTotalHens(farm);
   const nextYield = getEffectiveEggYield(farm);
   const readyEggs = totalHens > 0 ? (farm.pendingEggs > 0 ? farm.pendingEggs : nextYield) : 0;
-  const inviteUrl = buildReferralUrl(user.referralCode || user.username);
+  const inviteUrl = buildReferralUrl(
+    user.referralCode || user.username,
+    getActiveReferralOrigin(),
+  );
 
   const pendingHensQty = henOrders
     .filter((o) => o.status === 'Pending Easypaisa Verification')
@@ -224,13 +225,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   };
 
   const handleCopyRef = async () => {
-    try {
-      await navigator.clipboard.writeText(inviteUrl);
-    } catch {
-      // Ignore clipboard failures.
+    const ok = await copyTextWithFallback(inviteUrl);
+    if (ok) {
+      setCopiedRef(true);
+      window.setTimeout(() => setCopiedRef(false), 1800);
     }
-    setCopiedRef(true);
-    window.setTimeout(() => setCopiedRef(false), 1800);
   };
 
   return (
@@ -832,18 +831,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   { label: 'CEO Admin WhatsApp', icon: Award, onClick: () => { setDrawerOpen(false); setSupportModal('ceo'); } },
                   { label: 'Join WhatsApp Channel', icon: Megaphone, onClick: () => { setDrawerOpen(false); onOpenWhatsAppChannel(); } },
                   { label: 'Account Settings', icon: User, onClick: () => selectTab('account') },
-                  ...(onOpenAdminPanel
-                    ? [
-                        {
-                          label: isAdmin ? 'Admin Control Panel' : 'Owner Admin Login',
-                          icon: ShieldCheck,
-                          onClick: () => {
-                            setDrawerOpen(false);
-                            onOpenAdminPanel();
-                          },
-                        },
-                      ]
-                    : []),
                 ].map((item) => {
                   const Icon = item.icon;
                   return (

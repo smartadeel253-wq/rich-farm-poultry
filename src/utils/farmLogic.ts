@@ -162,7 +162,7 @@ export interface SavedDeviceAccount {
   expiresAt: number;
 }
 
-export const ADMIN_EMAIL = 'smartsameer015@gmail.com';
+export const ADMIN_EMAIL = 'richpoultryfarm33@gmail.com';
 export const SITE_NAME = 'Rich Poultry Farm';
 export const SITE_DOMAIN = 'richpoultryfarm.com';
 export const SITE_URL = `https://${SITE_DOMAIN}`;
@@ -490,6 +490,12 @@ export function computeLocalDigest(usernameKey: string, password: string): strin
   return `${(h2 >>> 0).toString(16).padStart(8, '0')}${(h1 >>> 0).toString(16).padStart(8, '0')}`;
 }
 
+export function sanitizeReferralCode(raw: string | null | undefined): string {
+  if (!raw) return '';
+  const cleaned = raw.trim().toUpperCase().replace(/[^A-Z0-9\-]/g, '').slice(0, 24);
+  return cleaned.length >= 5 ? cleaned : '';
+}
+
 export function generateReferralCode(username: string): string {
   const clean = username.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'RICH';
   let sum = 0;
@@ -499,8 +505,23 @@ export function generateReferralCode(username: string): string {
   return `${clean}-${1000 + sum}`;
 }
 
-export function buildReferralUrl(referralCode: string): string {
-  return `https://${SITE_DOMAIN}/user/register?ref=${encodeURIComponent(referralCode)}`;
+export function getActiveReferralOrigin(): string {
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    const origin = window.location.origin;
+    if (/^https?:\/\//i.test(origin)) {
+      return origin.replace(/\/+$/, '');
+    }
+  }
+  return SITE_URL;
+}
+
+export function buildReferralUrl(referralCode: string, origin?: string): string {
+  const code = sanitizeReferralCode(referralCode) || referralCode.trim();
+  const base =
+    origin && /^https?:\/\//i.test(origin.trim())
+      ? origin.trim().replace(/\/+$/, '')
+      : `https://${SITE_DOMAIN}`;
+  return `${base}/user/register?ref=${encodeURIComponent(code)}`;
 }
 
 export function formatDayKey(now = Date.now()): string {

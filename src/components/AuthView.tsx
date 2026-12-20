@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ChevronLeft,
   User,
@@ -12,7 +12,8 @@ import {
   Loader2,
 } from 'lucide-react';
 import { BrandMark, BottomGoldWave, FarmBarnIcon } from './BrandMark';
-import { SavedDeviceAccount } from '../utils/farmLogic';
+import { SavedDeviceAccount, sanitizeReferralCode } from '../utils/farmLogic';
+import { fetchReferralLookup } from '../lib/farmService';
 
 interface PendingOnboardingUser {
   uid: string;
@@ -60,15 +61,52 @@ export const AuthView: React.FC<AuthViewProps> = ({
   const [saveOnDevice, setSaveOnDevice] = useState(true);
   const [localError, setLocalError] = useState<string | null>(null);
   const [bannerFailed, setBannerFailed] = useState(false);
+  const [refCheck, setRefCheck] = useState<{
+    status: 'idle' | 'checking' | 'valid' | 'invalid';
+    ownerUsername?: string;
+  }>({ status: 'idle' });
+  const lastAppliedInitialRef = useRef<string | null>(initialReferralCode || null);
 
   const isLogin = mode === 'login';
   const errorMessage = localError || authError;
 
   useEffect(() => {
-    if (initialReferralCode && !referralCode) {
+    if (initialReferralCode && initialReferralCode !== lastAppliedInitialRef.current) {
+      lastAppliedInitialRef.current = initialReferralCode;
       setReferralCode(initialReferralCode);
     }
-  }, [initialReferralCode, referralCode]);
+  }, [initialReferralCode]);
+
+  useEffect(() => {
+    if (!pendingUser) {
+      setRefCheck({ status: 'idle' });
+      return;
+    }
+    const clean = sanitizeReferralCode(referralCode);
+    if (!clean) {
+      setRefCheck({ status: 'idle' });
+      return;
+    }
+    let active = true;
+    setRefCheck({ status: 'checking' });
+    const timer = window.setTimeout(async () => {
+      try {
+        const lookup = await fetchReferralLookup(clean);
+        if (!active) return;
+        if (lookup && lookup.ownerUid && lookup.ownerUid !== pendingUser.uid) {
+          setRefCheck({ status: 'valid', ownerUsername: lookup.ownerUsername });
+        } else {
+          setRefCheck({ status: 'invalid' });
+        }
+      } catch {
+        if (active) setRefCheck({ status: 'idle' });
+      }
+    }, 350);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [pendingUser, referralCode]);
 
   useEffect(() => {
     if (pendingUser && !username) {
@@ -243,6 +281,21 @@ export const AuthView: React.FC<AuthViewProps> = ({
                       className="w-full bg-transparent text-[#0a4642] placeholder:text-[#2f524e] font-semibold text-base outline-none"
                     />
                   </div>
+                  {refCheck.status === 'checking' && (
+                    <p className="text-[11px] font-semibold text-[#00746d] mt-1 ml-2">
+                      Verifying referral code...
+                    </p>
+                  )}
+                  {refCheck.status === 'valid' && (
+                    <p className="text-[11px] font-bold text-[#166534] mt-1 ml-2">
+                      ✓ Invited by {refCheck.ownerUsername} — referral will link to their team!
+                    </p>
+                  )}
+                  {refCheck.status === 'invalid' && (
+                    <p className="text-[11px] font-semibold text-[#9a3412] mt-1 ml-2">
+                      Referral code not found. You can double-check it or leave it blank.
+                    </p>
+                  )}
                 </div>
 
                 <label className="flex items-start gap-3 cursor-pointer select-none pt-1">

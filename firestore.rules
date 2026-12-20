@@ -33,7 +33,7 @@ service cloud.firestore {
 
     function isAdmin() {
       return isVerifiedUser() &&
-        request.auth.token.email == 'smartsameer015@gmail.com';
+        request.auth.token.email == 'richpoultryfarm33@gmail.com';
     }
 
     function isValidId(id) {

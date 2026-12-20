@@ -9,6 +9,7 @@ import {
   orderBy,
   query,
   serverTimestamp,
+  setDoc,
   where,
   writeBatch,
   Timestamp,
@@ -28,6 +29,7 @@ import {
   generateReferralCode,
   getCartTotals,
   maskAccountReference,
+  sanitizeReferralCode,
 } from '../utils/farmLogic';
 import { db, handleFirestoreError, OperationType } from './firebase';
 
@@ -138,8 +140,8 @@ interface ReferralLookupData {
 }
 
 export async function fetchReferralLookup(rawCode: string): Promise<ReferralLookupData | null> {
-  const cleanCode = rawCode.trim().toUpperCase().replace(/[^A-Z0-9\-]/g, '').slice(0, 24);
-  if (cleanCode.length < 5) return null;
+  const cleanCode = sanitizeReferralCode(rawCode);
+  if (!cleanCode) return null;
   const path = `referrals/${cleanCode}`;
   try {
     const snap = await getDoc(doc(db, 'referrals', cleanCode));
@@ -157,6 +159,27 @@ export async function fetchReferralLookup(rawCode: string): Promise<ReferralLook
   }
 }
 
+export async function ensureReferralLookupExists(user: FarmUserAccount): Promise<void> {
+  if (!user.uid) return;
+  const code = sanitizeReferralCode(user.referralCode);
+  if (!code) return;
+  try {
+    const refDoc = doc(db, 'referrals', code);
+    const snap = await getDoc(refDoc);
+    if (snap.exists()) return;
+    await setDoc(refDoc, {
+      code,
+      ownerUid: user.uid,
+      ownerUsername: user.username.trim().replace(/[^a-zA-Z0-9]/g, '').slice(0, 20) || 'Member',
+      uplineL2Uid: user.referredByUid || '',
+      uplineL3Uid: '',
+      createdAt: serverTimestamp(),
+    });
+  } catch {
+    // Non-blocking background sync (e.g. if already owned by another UID).
+  }
+}
+
 export async function completeUserOnboarding(
   firebaseUser: User,
   username: string,
@@ -166,21 +189,23 @@ export async function completeUserOnboarding(
   const uid = firebaseUser.uid;
   const now = Date.now();
   const baseCode = generateReferralCode(username);
-  // Add 2 UID chars if needed to minimize collisions across global members
-  let referralCode = baseCode.slice(0, 24);
+  // Add UID suffix if needed to prevent collisions across global members
+  let referralCode = sanitizeReferralCode(baseCode) || generateReferralCode('RICH');
   try {
     const existingRef = await getDoc(doc(db, 'referrals', referralCode));
     if (existingRef.exists()) {
-      const suffix = uid.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 3) || '99';
-      referralCode = `${username.toUpperCase().slice(0, 6)}-${suffix}${String(now % 900 + 100)}`.slice(0, 24);
+      const prefix = username.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'RICH';
+      const suffix = uid.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 4) || '99';
+      referralCode = `${prefix}-${suffix}${String((now % 900) + 100)}`.slice(0, 24);
     }
   } catch {
     // Proceed with generated code.
   }
 
   let refLookup: ReferralLookupData | null = null;
-  if (referralCodeInput && referralCodeInput.trim()) {
-    const found = await fetchReferralLookup(referralCodeInput);
+  const cleanRefInput = sanitizeReferralCode(referralCodeInput);
+  if (cleanRefInput) {
+    const found = await fetchReferralLookup(cleanRefInput);
     if (found && found.ownerUid && found.ownerUid !== uid) {
       refLookup = found;
     }

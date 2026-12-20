@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   addDemoDeposit,
   addToCart,
+  ADMIN_EMAIL,
   buildReferralUrl,
   buyHen,
   claimDailyBonus,
@@ -28,6 +29,7 @@ import {
   removeFromCart,
   requestDemoWithdraw,
   requestPendingWithdrawal,
+  sanitizeReferralCode,
   sellEggs,
   sellEggsAndWithdrawMarket,
   sellEggsToStore,
@@ -262,7 +264,8 @@ test('feedFlock and refreshCoopWater increase happiness and boost yield', () => 
   assert.equal(watered.state.happiness, 78);
 });
 
-test('branding constants, CEO/Admin WhatsApp, channel URL, and referral URL match richpoultryfarm.com', () => {
+test('branding constants, admin email, CEO/Admin WhatsApp, channel URL, and referral URLs are valid', () => {
+  assert.equal(ADMIN_EMAIL, 'richpoultryfarm33@gmail.com');
   assert.equal(SITE_NAME, 'Rich Poultry Farm');
   assert.equal(SITE_DOMAIN, 'richpoultryfarm.com');
   assert.equal(SITE_URL, 'https://richpoultryfarm.com');
@@ -270,7 +273,13 @@ test('branding constants, CEO/Admin WhatsApp, channel URL, and referral URL matc
   assert.equal(CONTACT_PLACEHOLDERS.ceoWhatsappNumber, '923358852782');
   assert.equal(CONTACT_PLACEHOLDERS.adminWhatsappNumber, '923358852782');
   const code = generateReferralCode('RichUser');
+  assert.equal(sanitizeReferralCode(`  ${code.toLowerCase()}  `), code);
+  assert.equal(sanitizeReferralCode('bad!'), '');
   assert.equal(buildReferralUrl(code), `https://richpoultryfarm.com/user/register?ref=${code}`);
+  assert.equal(
+    buildReferralUrl(code, 'https://preview.example.app/'),
+    `https://preview.example.app/user/register?ref=${code}`,
+  );
 });
 
 test('FARMI_HEN_PLAN, EASYPAISA_PLACEHOLDER, and formatEggCountdown match reference specs', () => {
