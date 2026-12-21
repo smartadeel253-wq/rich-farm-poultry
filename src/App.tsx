@@ -1,5 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
+import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateProfile,
+  User,
+} from 'firebase/auth';
 import { LandingView } from './components/LandingView';
 import { AuthView } from './components/AuthView';
 import { DashboardView } from './components/DashboardView';
@@ -27,6 +35,8 @@ import {
 import {
   ADMIN_EMAIL,
   AppSettings,
+  BankTransferDetails,
+  CONTACT_PLACEHOLDERS,
   CartItem,
   DEFAULT_APP_SETTINGS,
   DepositRequestRecord,
@@ -46,8 +56,10 @@ import {
   createInitialFarmState,
   requestPendingWithdrawal,
   sellEggsAndWithdrawMarket,
-  validateUsername,
+  validateFullName,
+  validatePassword,
   validateWhatsApp,
+  whatsappToAuthEmail,
 } from './utils/farmLogic';
 import {
   clearPendingReferralCode,
@@ -130,7 +142,6 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [activeUser, setActiveUser] = useState<FarmUserAccount | null>(null);
-  const [pendingUser, setPendingUser] = useState<User | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
@@ -157,6 +168,7 @@ export default function App() {
   const [externalSupportModal, setExternalSupportModal] = useState<SupportModalType>(null);
 
   const justSignedInRef = useRef<'login' | 'signup' | null>(null);
+  const registeringRef = useRef(false);
 
   const showToast = useCallback((message: string, tone: 'success' | 'error' = 'success') => {
     setToast({ message, tone });
@@ -236,10 +248,14 @@ export default function App() {
       setFirebaseUser(user);
       if (!user) {
         setActiveUser(null);
-        setPendingUser(null);
         setDepositRequests([]);
         setWithdrawRequests([]);
         setTeamSummary({ level1: 0, level2: 0, level3: 0, members: [] });
+        setAuthReady(true);
+        return;
+      }
+
+      if (registeringRef.current) {
         setAuthReady(true);
         return;
       }
@@ -248,7 +264,6 @@ export default function App() {
         const profile = await fetchUserProfile(user.uid);
         if (profile) {
           setActiveUser(profile);
-          setPendingUser(null);
           upsertSavedDeviceAccount(profile.username, profile.usernameKey);
           setSavedAccounts(loadSavedDeviceAccounts());
           void ensureReferralLookupExists(profile);
@@ -265,10 +280,6 @@ export default function App() {
           }
         } else {
           setActiveUser(null);
-          setPendingUser(user);
-          if (routeFromPath() === 'home' || routeFromPath() === 'dashboard') {
-            navigate('register');
-          }
         }
       } catch (err) {
         console.error(err);
@@ -295,9 +306,9 @@ export default function App() {
   useEffect(() => {
     if (!authReady) return;
     if (route === 'dashboard' && !activeUser) {
-      navigate(pendingUser ? 'register' : 'login');
+      navigate('login');
     }
-  }, [authReady, route, activeUser, pendingUser, navigate]);
+  }, [authReady, route, activeUser, navigate]);
 
   // Live Firestore Listeners (only attached when auth is ready & profile exists)
   const activeUid = activeUser?.uid;
@@ -333,61 +344,70 @@ export default function App() {
     };
   }, [authReady, activeUid]);
 
-  const handleGoogleSignIn = async (mode: 'login' | 'register') => {
-    setAuthBusy(true);
-    setAuthError(null);
-    justSignedInRef.current = mode === 'register' ? 'signup' : 'login';
-    try {
-      await signInWithPopup(auth, googleProvider);
-    } catch (error) {
-      justSignedInRef.current = null;
-      const code = (error as { code?: string })?.code || '';
-      if (code === 'auth/popup-closed-by-user') {
-        setAuthError('Sign-in window was closed. Please try again.');
-      } else if (code === 'auth/popup-blocked') {
-        setAuthError('Popup was blocked by your browser. Please allow popups and retry.');
-      } else {
-        setAuthError('Google sign-in failed. Please try again.');
-      }
-    } finally {
-      setAuthBusy(false);
+  const mapAuthErrorMessage = (error: unknown, isSignup: boolean): string => {
+    const code = (error as { code?: string })?.code || '';
+    if (code === 'auth/email-already-in-use') {
+      return 'An account with this WhatsApp number already exists. Please login instead.';
     }
+    if (
+      code === 'auth/invalid-credential' ||
+      code === 'auth/wrong-password' ||
+      code === 'auth/user-not-found'
+    ) {
+      return 'Invalid WhatsApp number or password. Please check and try again.';
+    }
+    if (code === 'auth/weak-password') {
+      return 'Password must be at least 6 characters long.';
+    }
+    if (code === 'auth/too-many-requests') {
+      return 'Too many attempts. Please wait a moment and try again.';
+    }
+    if (code === 'auth/operation-not-allowed' || code === 'auth/configuration-not-found') {
+      return 'Email/Password sign-in is not enabled yet in Firebase Console. Enable it under Authentication → Sign-in method.';
+    }
+    return isSignup
+      ? 'Could not create your account right now. Please try again.'
+      : 'Sign-in failed. Please check your WhatsApp number and password.';
   };
 
-  const handleCompleteOnboarding = async (
-    rawUsername: string,
+  const handleUserRegister = async (
+    rawName: string,
     rawWhatsapp: string,
+    rawPassword: string,
     rawReferralCode: string,
-    saveOnDevice: boolean,
   ): Promise<{ ok: boolean; error?: string }> => {
-    if (!pendingUser) {
-      return { ok: false, error: 'Please sign in with Google first.' };
-    }
-    const uCheck = validateUsername(rawUsername);
-    if (!uCheck.valid) return { ok: false, error: uCheck.error };
+    const nCheck = validateFullName(rawName);
+    if (!nCheck.valid) return { ok: false, error: nCheck.error };
 
     const wCheck = validateWhatsApp(rawWhatsapp);
     if (!wCheck.valid) return { ok: false, error: wCheck.error };
 
+    const pCheck = validatePassword(rawPassword);
+    if (!pCheck.valid) return { ok: false, error: pCheck.error };
+
     setAuthBusy(true);
     setAuthError(null);
+    registeringRef.current = true;
     try {
+      const authEmail = whatsappToAuthEmail(wCheck.normalized);
+      const cred = await createUserWithEmailAndPassword(auth, authEmail, rawPassword);
+      try {
+        await updateProfile(cred.user, { displayName: nCheck.normalized });
+      } catch {
+        // Non-blocking display name sync.
+      }
       const profile = await completeUserOnboarding(
-        pendingUser,
-        uCheck.normalized,
+        cred.user,
+        nCheck.normalized,
         wCheck.normalized,
         rawReferralCode || referralCodeParam,
       );
       setActiveUser(profile);
-      setPendingUser(null);
       clearPendingReferralCode();
       setReferralCodeParam(null);
-      if (saveOnDevice) {
-        upsertSavedDeviceAccount(profile.username, profile.usernameKey);
-        setSavedAccounts(loadSavedDeviceAccounts());
-      }
-      justSignedInRef.current = null;
-      void refreshTeam(pendingUser.uid);
+      upsertSavedDeviceAccount(profile.username, profile.usernameKey);
+      setSavedAccounts(loadSavedDeviceAccounts());
+      void refreshTeam(cred.user.uid);
       navigate('dashboard');
       setWaPopup({ open: true, trigger: 'signup' });
       showToast(
@@ -398,17 +418,41 @@ export default function App() {
       return { ok: true };
     } catch (error) {
       console.error(error);
-      return { ok: false, error: 'Could not save your profile right now. Please try again.' };
+      const msg = mapAuthErrorMessage(error, true);
+      setAuthError(msg);
+      return { ok: false, error: msg };
     } finally {
+      registeringRef.current = false;
       setAuthBusy(false);
     }
   };
 
-  const handleCancelOnboarding = async () => {
-    await signOut(auth);
-    setPendingUser(null);
-    setActiveUser(null);
+  const handleUserLogin = async (
+    rawWhatsapp: string,
+    rawPassword: string,
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const wCheck = validateWhatsApp(rawWhatsapp);
+    if (!wCheck.valid) return { ok: false, error: wCheck.error };
+
+    const pCheck = validatePassword(rawPassword);
+    if (!pCheck.valid) return { ok: false, error: pCheck.error };
+
+    setAuthBusy(true);
     setAuthError(null);
+    justSignedInRef.current = 'login';
+    try {
+      const authEmail = whatsappToAuthEmail(wCheck.normalized);
+      await signInWithEmailAndPassword(auth, authEmail, rawPassword);
+      return { ok: true };
+    } catch (error) {
+      justSignedInRef.current = null;
+      console.error(error);
+      const msg = mapAuthErrorMessage(error, false);
+      setAuthError(msg);
+      return { ok: false, error: msg };
+    } finally {
+      setAuthBusy(false);
+    }
   };
 
   const handleRemoveSavedAccount = (usernameKey: string) => {
@@ -421,7 +465,6 @@ export default function App() {
     setWaPopup({ open: false, trigger: 'manual' });
     await signOut(auth);
     setActiveUser(null);
-    setPendingUser(null);
     navigate('login');
     showToast('You have been logged out safely.');
   };
@@ -485,7 +528,7 @@ export default function App() {
   };
 
   const handleCollectEggs = () => {
-    const res = collectEggs(farm);
+    const res = collectEggs(farm, Date.now(), appSettings.dailyEggsPerHen);
     if (!res.ok) {
       showToast(res.error || 'Could not collect eggs.', 'error');
       return;
@@ -503,6 +546,7 @@ export default function App() {
     payoutMethod: MarketPayoutMethod,
     accountHolder: string,
     accountNumber: string,
+    bankDetails?: BankTransferDetails,
   ): Promise<{ ok: boolean; error?: string; payout?: number; sold?: number; storeName?: string }> => {
     if (!firebaseUser || !activeUser) {
       return { ok: false, error: 'Please sign in first.' };
@@ -514,6 +558,8 @@ export default function App() {
       payoutMethod,
       accountHolder,
       accountNumber,
+      Date.now(),
+      bankDetails,
     );
     if (!res.ok) return { ok: false, error: res.error };
     const mappedMethod: PaymentMethod =
@@ -536,6 +582,7 @@ export default function App() {
         mappedMethod,
         accountHolder,
         accountNumber,
+        bankDetails,
       );
       showToast(`Sold ${res.sold} egg(s) to ${res.storeName} (Rs. ${res.payout.toFixed(2)} Pending)!`);
       return { ok: true, payout: res.payout, sold: res.sold, storeName: res.storeName };
@@ -577,11 +624,20 @@ export default function App() {
     method: PaymentMethod,
     accountHolder: string,
     accountNumber: string,
+    bankDetails?: BankTransferDetails,
   ): Promise<{ ok: boolean; error?: string }> => {
     if (!firebaseUser || !activeUser) {
       return { ok: false, error: 'Please sign in first.' };
     }
-    const res = requestPendingWithdrawal(farm, amount, method, accountHolder, accountNumber);
+    const res = requestPendingWithdrawal(
+      farm,
+      amount,
+      method,
+      accountHolder,
+      accountNumber,
+      Date.now(),
+      bankDetails,
+    );
     if (!res.ok) return { ok: false, error: res.error };
 
     const prevFarm = farm;
@@ -595,6 +651,7 @@ export default function App() {
         accountHolder,
         accountNumber,
         amount,
+        bankDetails,
       );
       showToast(`Pending Withdrawal submitted for ${Math.floor(amount)} PKR.`);
       return { ok: true };
@@ -604,6 +661,12 @@ export default function App() {
       return { ok: false, error: 'Could not submit pending withdrawal. Please try again.' };
     }
   };
+
+  const isAccountRestricted =
+    activeUser?.accountStatus === 'suspended' || activeUser?.accountStatus === 'blocked';
+  const supportWaNumber = (
+    appSettings.ceoWhatsappNumber || CONTACT_PLACEHOLDERS.ceoWhatsappNumber
+  ).replace(/\D/g, '');
 
   return (
     <>
@@ -635,30 +698,59 @@ export default function App() {
           mode={route}
           authBusy={authBusy}
           authError={authError}
-          pendingUser={
-            pendingUser
-              ? {
-                  uid: pendingUser.uid,
-                  email: pendingUser.email || '',
-                  displayName: pendingUser.displayName || '',
-                }
-              : null
-          }
           onBackHome={() => navigate('home')}
           onSwitchMode={(m) => {
             setAuthError(null);
             navigate(m);
           }}
-          onGoogleSignIn={handleGoogleSignIn}
-          onCompleteOnboarding={handleCompleteOnboarding}
-          onCancelOnboarding={handleCancelOnboarding}
+          onEmailRegister={handleUserRegister}
+          onEmailLogin={handleUserLogin}
           savedAccounts={savedAccounts}
           onRemoveSavedAccount={handleRemoveSavedAccount}
           initialReferralCode={referralCodeParam}
         />
       )}
 
-      {route === 'dashboard' && activeUser && (
+      {route === 'dashboard' && activeUser && isAccountRestricted && (
+        <div className="farm-page-bg min-h-screen flex items-center justify-center p-4">
+          <section className="gold-frame-soft rounded-[28px] p-6 max-w-md w-full text-center space-y-4">
+            <h1 className="font-display font-black text-2xl text-[#8f2410]">
+              {activeUser.accountStatus === 'blocked' ? 'Account Blocked' : 'Account Suspended'}
+            </h1>
+            <p className="text-sm text-[#4a2e10]">
+              Your <strong>{SITE_NAME}</strong> account has been{' '}
+              <strong>{activeUser.accountStatus}</strong> by the administrator. You cannot place
+              orders, collect eggs, or submit withdrawals right now.
+            </p>
+            {activeUser.statusNote && (
+              <p className="rounded-xl bg-[#fff0ec] border border-[#e0705a] px-3 py-2 text-xs font-semibold text-[#8f2410]">
+                Reason: {activeUser.statusNote}
+              </p>
+            )}
+            <div className="flex flex-col gap-2.5 pt-1">
+              {supportWaNumber.length >= 10 && (
+                <a
+                  href={`https://wa.me/${supportWaNumber}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full rounded-full surface-green border-2 border-[#f2c33d] py-3 text-sm font-display font-extrabold text-white no-underline"
+                >
+                  Contact Support on WhatsApp
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => void handleLogout()}
+                className="w-full rounded-full surface-amber border-2 border-[#f2c33d] py-2.5 text-sm font-display font-black text-[#4d2100] cursor-pointer"
+              >
+                Logout
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {route === 'dashboard' && activeUser && !isAccountRestricted && (
         <DashboardView
           user={activeUser}
           farm={farm}

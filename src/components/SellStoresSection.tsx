@@ -2,22 +2,27 @@ import React, { useState } from 'react';
 import {
   ArrowRight,
   ChevronDown,
-  Landmark,
   Loader2,
   CheckCircle2,
   History,
 } from 'lucide-react';
 import {
+  BankTransferDetails,
   EGG_MARKET_STORES,
   FARMI_HEN_PLAN,
   FarmState,
   MarketPayoutMethod,
   MarketStore,
+  PAKISTAN_TOP_BANKS,
+  computeDueEggsFromCycle,
+  formatCycleCountdown,
   getTotalHens,
 } from '../utils/farmLogic';
+import { PaymentBrandIcon } from './PaymentBrandIcons';
 
 interface SellStoresSectionProps {
   farm: FarmState;
+  dailyEggsPerHen?: number;
   onCollectEggs: () => void;
   onSubmitMarketEggSale: (
     storeId: string,
@@ -25,6 +30,7 @@ interface SellStoresSectionProps {
     payoutMethod: MarketPayoutMethod,
     accountHolder: string,
     accountNumber: string,
+    bankDetails?: BankTransferDetails,
   ) => Promise<{ ok: boolean; error?: string; payout?: number; sold?: number; storeName?: string }>;
   onGoBuyHens: () => void;
   onGoHistory: () => void;
@@ -84,31 +90,13 @@ const MarketStallSvg: React.FC<{ tone: MarketStore['awningTone']; className?: st
   );
 };
 
-const MethodBadge: React.FC<{ method: MarketPayoutMethod }> = ({ method }) => {
-  if (method === 'EasyPaisa') {
-    return (
-      <span className="w-11 h-11 rounded-xl bg-gradient-to-b from-[#34d058] via-[#1ea845] to-[#0f6b2b] border-2 border-[#f2c33d] text-white font-display font-black italic text-xl flex items-center justify-center shrink-0">
-        e
-      </span>
-    );
-  }
-  if (method === 'Bank Transfer') {
-    return (
-      <span className="w-11 h-11 rounded-xl bg-gradient-to-b from-[#f8cc47] to-[#b87b00] border-2 border-[#f2c33d] text-[#004440] flex items-center justify-center shrink-0">
-        <Landmark className="w-6 h-6" strokeWidth={2.4} />
-      </span>
-    );
-  }
-  return (
-    <span className="w-11 h-11 rounded-xl bg-gradient-to-b from-[#17302d] to-[#061816] border-2 border-[#f2c33d] text-[#ffe047] font-display font-black text-[10px] leading-tight text-center flex flex-col items-center justify-center shrink-0">
-      <span>Jazz</span>
-      <span className="text-[#ef4444]">Cash</span>
-    </span>
-  );
-};
+const MethodBadge: React.FC<{ method: MarketPayoutMethod }> = ({ method }) => (
+  <PaymentBrandIcon method={method} className="w-11 h-11" />
+);
 
 export const SellStoresSection: React.FC<SellStoresSectionProps> = ({
   farm,
+  dailyEggsPerHen = FARMI_HEN_PLAN.dailyEggs,
   onCollectEggs,
   onSubmitMarketEggSale,
   onGoBuyHens,
@@ -121,6 +109,9 @@ export const SellStoresSection: React.FC<SellStoresSectionProps> = ({
   const [eggQty, setEggQty] = useState<string>(() => (farm.eggBasket > 0 ? '1' : '0'));
   const [accountNumber, setAccountNumber] = useState('');
   const [accountName, setAccountName] = useState('');
+  const [bankHolderName, setBankHolderName] = useState('');
+  const [bankName, setBankName] = useState('');
+  const [bankAccountNo, setBankAccountNo] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -130,7 +121,7 @@ export const SellStoresSection: React.FC<SellStoresSectionProps> = ({
 
   const numericQty = Math.max(0, Math.floor(Number(eggQty) || 0));
   const receiveAmount = numericQty * selectedStore.pricePerEgg;
-  const readyPending = totalHens > 0 ? farm.pendingEggs : 0;
+  const { dueEggs, remainingMs } = computeDueEggsFromCycle(farm, dailyEggsPerHen, Date.now());
 
   // Empty state (Screenshot 5 from previous turn) when no hens AND no eggs exist
   if (totalHens === 0 && farm.eggBasket === 0) {
@@ -183,12 +174,21 @@ export const SellStoresSection: React.FC<SellStoresSectionProps> = ({
     setSuccessMsg(null);
     setBusy(true);
     try {
+      const isBank = payoutMethod === 'Bank Transfer';
+      const bankDetails: BankTransferDetails | undefined = isBank
+        ? {
+            bankHolderName: bankHolderName.trim(),
+            bankName: bankName.trim(),
+            bankAccountNo: bankAccountNo.trim(),
+          }
+        : undefined;
       const res = await onSubmitMarketEggSale(
         selectedStore.id,
         numericQty,
         payoutMethod,
-        accountName,
-        accountNumber,
+        isBank ? bankHolderName : accountName,
+        isBank ? bankAccountNo : accountNumber,
+        bankDetails,
       );
       if (!res.ok) {
         setError(res.error || 'Could not submit sell request.');
@@ -199,6 +199,9 @@ export const SellStoresSection: React.FC<SellStoresSectionProps> = ({
       );
       setAccountNumber('');
       setAccountName('');
+      setBankHolderName('');
+      setBankName('');
+      setBankAccountNo('');
       setEggQty(farm.eggBasket - (res.sold || 0) > 0 ? '1' : '0');
       setStep('market');
     } finally {
@@ -259,19 +262,23 @@ export const SellStoresSection: React.FC<SellStoresSectionProps> = ({
         </div>
       )}
 
-      {/* Helpful Collect prompt if basket empty but hens have pending eggs */}
+      {/* Helpful Collect prompt only when eggs are actually due or show 24h cycle countdown */}
       {step === 'market' && farm.eggBasket === 0 && totalHens > 0 && (
         <div className="farm-card-teal rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-white">
-          <span className="text-xs font-semibold">
-            Basket empty · Collect {readyPending > 0 ? readyPending : totalHens} egg(s) first
+          <span className="text-xs font-semibold tabular-nums">
+            {dueEggs > 0
+              ? `Basket empty · ${dueEggs} egg(s) ready to collect`
+              : `0 Eggs Due · Next egg in ${formatCycleCountdown(remainingMs)}`}
           </span>
-          <button
-            type="button"
-            onClick={onCollectEggs}
-            className="rounded-full surface-lime border border-[#f2c33d] px-3 py-1 text-xs font-display font-black text-[#0f3800] cursor-pointer whitespace-nowrap"
-          >
-            Collect Eggs
-          </button>
+          {dueEggs > 0 && (
+            <button
+              type="button"
+              onClick={onCollectEggs}
+              className="rounded-full surface-lime border border-[#f2c33d] px-3 py-1 text-xs font-display font-black text-[#0f3800] cursor-pointer whitespace-nowrap"
+            >
+              Collect Eggs
+            </button>
+          )}
         </div>
       )}
 
@@ -402,9 +409,9 @@ export const SellStoresSection: React.FC<SellStoresSectionProps> = ({
       {step === 'submit' && (
         <form onSubmit={handleSubmitSale} className="space-y-3" noValidate>
           {/* Selected Market + Payout Method Card */}
-          <div className="farm-card-cream rounded-2xl px-3.5 py-2.5 flex items-center gap-3">
+          <div className="farm-card-cream rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-3">
             <MarketStallSvg tone={selectedStore.awningTone} className="w-14 h-12 shrink-0" />
-            <div className="min-w-0 flex-1 text-center pr-6">
+            <div className="min-w-0 flex-1 text-center">
               <p className="font-display font-black text-base text-[#004f4a] leading-tight">
                 {selectedStore.name}
               </p>
@@ -412,6 +419,7 @@ export const SellStoresSection: React.FC<SellStoresSectionProps> = ({
                 {payoutMethod} · PKR {selectedStore.pricePerEgg}.00 per egg
               </p>
             </div>
+            <PaymentBrandIcon method={payoutMethod} className="w-10 h-10" />
           </div>
 
           {/* Available Balance Teal Bar */}
@@ -465,45 +473,113 @@ export const SellStoresSection: React.FC<SellStoresSectionProps> = ({
 
           {/* Payout Account Inputs */}
           <div className="farm-card-cream rounded-2xl p-4 space-y-3">
-            <div>
-              <label htmlFor="sell-acc-num" className="text-xs font-extrabold text-[#004f4a] block mb-1">
-                Account Number
-              </label>
-              <input
-                id="sell-acc-num"
-                type="text"
-                maxLength={24}
-                value={accountNumber}
-                onChange={(e) => {
-                  setAccountNumber(e.target.value);
-                  if (error) setError(null);
-                }}
-                placeholder="e.g., 03XXXXXXXXX"
-                className="w-full rounded-xl bg-[#fffdf7] border border-[#d7b575] px-3.5 py-2.5 text-sm font-semibold text-[#004f4a] placeholder:text-[#8c7b60] outline-none"
-              />
-            </div>
+            {payoutMethod === 'Bank Transfer' ? (
+              <>
+                <div>
+                  <label htmlFor="sell-bank-holder" className="text-xs font-extrabold text-[#004f4a] block mb-1">
+                    Bankholder Name
+                  </label>
+                  <input
+                    id="sell-bank-holder"
+                    type="text"
+                    maxLength={80}
+                    value={bankHolderName}
+                    onChange={(e) => {
+                      setBankHolderName(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    placeholder="e.g., Muhammad Ali"
+                    className="w-full rounded-xl bg-[#fffdf7] border border-[#d7b575] px-3.5 py-2.5 text-sm font-semibold text-[#004f4a] placeholder:text-[#8c7b60] outline-none"
+                  />
+                </div>
 
-            <div>
-              <label htmlFor="sell-acc-name" className="text-xs font-extrabold text-[#004f4a] block mb-1">
-                Account Name
-              </label>
-              <input
-                id="sell-acc-name"
-                type="text"
-                maxLength={80}
-                value={accountName}
-                onChange={(e) => {
-                  setAccountName(e.target.value);
-                  if (error) setError(null);
-                }}
-                placeholder="e.g., Account Holder Name"
-                className="w-full rounded-xl bg-[#fffdf7] border border-[#d7b575] px-3.5 py-2.5 text-sm font-semibold text-[#004f4a] placeholder:text-[#8c7b60] outline-none"
-              />
-            </div>
-            <p className="text-[10px] text-[#6c4820]">
-              Only the last 4 digits of your account reference are saved. Request creates a{' '}
-              <strong>Pending Withdrawal</strong>.
-            </p>
+                <div>
+                  <label htmlFor="sell-bank-name" className="text-xs font-extrabold text-[#004f4a] block mb-1">
+                    Bank Name
+                  </label>
+                  <select
+                    id="sell-bank-name"
+                    value={bankName}
+                    onChange={(e) => {
+                      setBankName(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    className="w-full rounded-xl bg-[#fffdf7] border border-[#d7b575] px-3.5 py-2.5 text-sm font-semibold text-[#004f4a] outline-none"
+                  >
+                    <option value="">Select your bank</option>
+                    {PAKISTAN_TOP_BANKS.map((bank) => (
+                      <option key={bank} value={bank}>
+                        {bank}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="sell-bank-acc" className="text-xs font-extrabold text-[#004f4a] block mb-1">
+                    Bank Account No.
+                  </label>
+                  <input
+                    id="sell-bank-acc"
+                    type="text"
+                    maxLength={40}
+                    value={bankAccountNo}
+                    onChange={(e) => {
+                      setBankAccountNo(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    placeholder="e.g., 0102-0101234567 or IBAN"
+                    className="w-full rounded-xl bg-[#fffdf7] border border-[#d7b575] px-3.5 py-2.5 text-sm font-semibold text-[#004f4a] placeholder:text-[#8c7b60] outline-none"
+                  />
+                </div>
+                <p className="text-[10px] text-[#6c4820]">
+                  Your bank details are visible only to you and the admin for payout verification.
+                  Request creates a <strong>Pending Withdrawal</strong>.
+                </p>
+              </>
+            ) : (
+              <>
+                <div>
+                  <label htmlFor="sell-acc-num" className="text-xs font-extrabold text-[#004f4a] block mb-1">
+                    Account Number
+                  </label>
+                  <input
+                    id="sell-acc-num"
+                    type="text"
+                    maxLength={24}
+                    value={accountNumber}
+                    onChange={(e) => {
+                      setAccountNumber(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    placeholder="e.g., 03XXXXXXXXX"
+                    className="w-full rounded-xl bg-[#fffdf7] border border-[#d7b575] px-3.5 py-2.5 text-sm font-semibold text-[#004f4a] placeholder:text-[#8c7b60] outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="sell-acc-name" className="text-xs font-extrabold text-[#004f4a] block mb-1">
+                    Account Name
+                  </label>
+                  <input
+                    id="sell-acc-name"
+                    type="text"
+                    maxLength={80}
+                    value={accountName}
+                    onChange={(e) => {
+                      setAccountName(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    placeholder="e.g., Account Holder Name"
+                    className="w-full rounded-xl bg-[#fffdf7] border border-[#d7b575] px-3.5 py-2.5 text-sm font-semibold text-[#004f4a] placeholder:text-[#8c7b60] outline-none"
+                  />
+                </div>
+                <p className="text-[10px] text-[#6c4820]">
+                  Only the last 4 digits of your account reference are saved. Request creates a{' '}
+                  <strong>Pending Withdrawal</strong>.
+                </p>
+              </>
+            )}
           </div>
 
           {error && (

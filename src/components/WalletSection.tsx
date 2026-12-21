@@ -4,24 +4,26 @@ import {
   ArrowUpRight,
   Clock,
   Wallet,
-  CreditCard,
   User,
   Hash,
   FileText,
-  Smartphone,
   Loader2,
+  Landmark,
 } from 'lucide-react';
 import {
+  BankTransferDetails,
   DepositRequestRecord,
   FarmState,
   MAX_DEPOSIT_COINS,
   MIN_DEPOSIT_COINS,
   MIN_WITHDRAW_COINS,
+  PAKISTAN_TOP_BANKS,
   PAYMENT_METHODS,
   PaymentMethod,
   TransactionType,
   WithdrawRequestRecord,
 } from '../utils/farmLogic';
+import { EasyPaisaLogo, PaymentBrandIcon } from './PaymentBrandIcons';
 
 export type WalletSubTab = 'deposit' | 'withdraw' | 'history';
 
@@ -42,6 +44,7 @@ interface WalletSectionProps {
     method: PaymentMethod,
     accountHolder: string,
     accountNumber: string,
+    bankDetails?: BankTransferDetails,
   ) => Promise<{ ok: boolean; error?: string }>;
 }
 
@@ -74,6 +77,9 @@ export const WalletSection: React.FC<WalletSectionProps> = ({
   const [withdrawMethod, setWithdrawMethod] = useState<PaymentMethod>('Easypaisa (Coming Soon)');
   const [accountHolder, setAccountHolder] = useState('');
   const [accountNumber, setAccountNumber] = useState('');
+  const [bankHolderName, setBankHolderName] = useState('');
+  const [bankName, setBankName] = useState('');
+  const [bankAccountNo, setBankAccountNo] = useState('');
   const [withdrawError, setWithdrawError] = useState<string | null>(null);
   const [withdrawBusy, setWithdrawBusy] = useState(false);
 
@@ -101,11 +107,20 @@ export const WalletSection: React.FC<WalletSectionProps> = ({
     setWithdrawError(null);
     setWithdrawBusy(true);
     try {
+      const isBank = withdrawMethod === 'Bank Transfer';
+      const bankDetails: BankTransferDetails | undefined = isBank
+        ? {
+            bankHolderName: bankHolderName.trim(),
+            bankName: bankName.trim(),
+            bankAccountNo: bankAccountNo.trim(),
+          }
+        : undefined;
       const res = await onWithdraw(
         Number(withdrawAmount),
         withdrawMethod,
-        accountHolder,
-        accountNumber,
+        isBank ? bankHolderName : accountHolder,
+        isBank ? bankAccountNo : accountNumber,
+        bankDetails,
       );
       if (!res.ok) {
         setWithdrawError(res.error || 'Please check your withdraw details.');
@@ -113,6 +128,9 @@ export const WalletSection: React.FC<WalletSectionProps> = ({
       }
       setWithdrawAmount('');
       setAccountNumber('');
+      setBankHolderName('');
+      setBankName('');
+      setBankAccountNo('');
     } finally {
       setWithdrawBusy(false);
     }
@@ -188,9 +206,7 @@ export const WalletSection: React.FC<WalletSectionProps> = ({
             className="rounded-2xl bg-[#e9fbf0] border-2 border-[#39b54a] p-3.5 flex items-start gap-3"
             aria-label="Easypaisa payment gateway placeholder"
           >
-            <span className="w-10 h-10 rounded-xl bg-[#2ca63c] text-white flex items-center justify-center shrink-0">
-              <Smartphone className="w-5 h-5" />
-            </span>
+            <EasyPaisaLogo className="w-11 h-11" />
             <div className="min-w-0">
               <p className="font-display font-extrabold text-sm text-[#14532d] leading-tight">
                 Easypaisa Gateway (Placeholder)
@@ -262,8 +278,8 @@ export const WalletSection: React.FC<WalletSectionProps> = ({
                 >
                   Payment Method
                 </label>
-                <div className="farm-input-well rounded-2xl px-3.5 py-2 flex items-center gap-2.5 min-h-[50px]">
-                  <CreditCard className="w-5 h-5 text-[#007c74] shrink-0" />
+                <div className="farm-input-well rounded-2xl px-3 py-2 flex items-center gap-2.5 min-h-[54px]">
+                  <PaymentBrandIcon method={depositMethod} className="w-9 h-9" />
                   <span className="w-[2px] h-6 bg-[#e5b32e] rounded-full shrink-0" aria-hidden="true" />
                   <select
                     id="deposit-method"
@@ -404,8 +420,8 @@ export const WalletSection: React.FC<WalletSectionProps> = ({
                 >
                   Payout Method
                 </label>
-                <div className="farm-input-well rounded-2xl px-3.5 py-2 flex items-center gap-2.5 min-h-[50px]">
-                  <CreditCard className="w-5 h-5 text-[#007c74] shrink-0" />
+                <div className="farm-input-well rounded-2xl px-3 py-2 flex items-center gap-2.5 min-h-[54px]">
+                  <PaymentBrandIcon method={withdrawMethod} className="w-9 h-9" />
                   <span className="w-[2px] h-6 bg-[#e5b32e] rounded-full shrink-0" aria-hidden="true" />
                   <select
                     id="withdraw-method"
@@ -422,55 +438,140 @@ export const WalletSection: React.FC<WalletSectionProps> = ({
                 </div>
               </div>
 
-              <div>
-                <label
-                  htmlFor="withdraw-holder"
-                  className="text-xs font-bold text-[#005953] block mb-1 ml-1"
-                >
-                  Account Holder Name
-                </label>
-                <div className="farm-input-well rounded-2xl px-3.5 py-2 flex items-center gap-2.5 min-h-[50px]">
-                  <User className="w-5 h-5 text-[#007c74] shrink-0" />
-                  <span className="w-[2px] h-6 bg-[#e5b32e] rounded-full shrink-0" aria-hidden="true" />
-                  <input
-                    id="withdraw-holder"
-                    type="text"
-                    maxLength={80}
-                    value={accountHolder}
-                    onChange={(e) => {
-                      setAccountHolder(e.target.value);
-                      if (withdrawError) setWithdrawError(null);
-                    }}
-                    placeholder="Enter account holder name"
-                    className="w-full bg-transparent text-[#0a4642] font-semibold text-sm outline-none"
-                  />
-                </div>
-              </div>
+              {withdrawMethod === 'Bank Transfer' ? (
+                <>
+                  <div>
+                    <label
+                      htmlFor="withdraw-bank-holder"
+                      className="text-xs font-bold text-[#005953] block mb-1 ml-1"
+                    >
+                      Bankholder Name
+                    </label>
+                    <div className="farm-input-well rounded-2xl px-3.5 py-2 flex items-center gap-2.5 min-h-[50px]">
+                      <User className="w-5 h-5 text-[#007c74] shrink-0" />
+                      <span className="w-[2px] h-6 bg-[#e5b32e] rounded-full shrink-0" aria-hidden="true" />
+                      <input
+                        id="withdraw-bank-holder"
+                        type="text"
+                        maxLength={80}
+                        value={bankHolderName}
+                        onChange={(e) => {
+                          setBankHolderName(e.target.value);
+                          if (withdrawError) setWithdrawError(null);
+                        }}
+                        placeholder="Enter bankholder name"
+                        className="w-full bg-transparent text-[#0a4642] font-semibold text-sm outline-none"
+                      />
+                    </div>
+                  </div>
 
-              <div>
-                <label
-                  htmlFor="withdraw-number"
-                  className="text-xs font-bold text-[#005953] block mb-1 ml-1"
-                >
-                  Account Reference (Only last 4 digits stored)
-                </label>
-                <div className="farm-input-well rounded-2xl px-3.5 py-2 flex items-center gap-2.5 min-h-[50px]">
-                  <Hash className="w-5 h-5 text-[#007c74] shrink-0" />
-                  <span className="w-[2px] h-6 bg-[#e5b32e] rounded-full shrink-0" aria-hidden="true" />
-                  <input
-                    id="withdraw-number"
-                    type="text"
-                    maxLength={24}
-                    value={accountNumber}
-                    onChange={(e) => {
-                      setAccountNumber(e.target.value);
-                      if (withdrawError) setWithdrawError(null);
-                    }}
-                    placeholder="e.g. last 4 digits or account label"
-                    className="w-full bg-transparent text-[#0a4642] font-semibold text-sm outline-none"
-                  />
-                </div>
-              </div>
+                  <div>
+                    <label
+                      htmlFor="withdraw-bank-name"
+                      className="text-xs font-bold text-[#005953] block mb-1 ml-1"
+                    >
+                      Bank Name
+                    </label>
+                    <div className="farm-input-well rounded-2xl px-3.5 py-2 flex items-center gap-2.5 min-h-[50px]">
+                      <Landmark className="w-5 h-5 text-[#007c74] shrink-0" />
+                      <span className="w-[2px] h-6 bg-[#e5b32e] rounded-full shrink-0" aria-hidden="true" />
+                      <select
+                        id="withdraw-bank-name"
+                        value={bankName}
+                        onChange={(e) => {
+                          setBankName(e.target.value);
+                          if (withdrawError) setWithdrawError(null);
+                        }}
+                        className="w-full bg-transparent text-[#0a4642] font-semibold text-sm outline-none"
+                      >
+                        <option value="">Select your bank</option>
+                        {PAKISTAN_TOP_BANKS.map((bank) => (
+                          <option key={bank} value={bank}>
+                            {bank}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="withdraw-bank-acc"
+                      className="text-xs font-bold text-[#005953] block mb-1 ml-1"
+                    >
+                      Bank Account No.
+                    </label>
+                    <div className="farm-input-well rounded-2xl px-3.5 py-2 flex items-center gap-2.5 min-h-[50px]">
+                      <Hash className="w-5 h-5 text-[#007c74] shrink-0" />
+                      <span className="w-[2px] h-6 bg-[#e5b32e] rounded-full shrink-0" aria-hidden="true" />
+                      <input
+                        id="withdraw-bank-acc"
+                        type="text"
+                        maxLength={40}
+                        value={bankAccountNo}
+                        onChange={(e) => {
+                          setBankAccountNo(e.target.value);
+                          if (withdrawError) setWithdrawError(null);
+                        }}
+                        placeholder="Account number or IBAN"
+                        className="w-full bg-transparent text-[#0a4642] font-semibold text-sm outline-none"
+                      />
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div>
+                    <label
+                      htmlFor="withdraw-holder"
+                      className="text-xs font-bold text-[#005953] block mb-1 ml-1"
+                    >
+                      Account Holder Name
+                    </label>
+                    <div className="farm-input-well rounded-2xl px-3.5 py-2 flex items-center gap-2.5 min-h-[50px]">
+                      <User className="w-5 h-5 text-[#007c74] shrink-0" />
+                      <span className="w-[2px] h-6 bg-[#e5b32e] rounded-full shrink-0" aria-hidden="true" />
+                      <input
+                        id="withdraw-holder"
+                        type="text"
+                        maxLength={80}
+                        value={accountHolder}
+                        onChange={(e) => {
+                          setAccountHolder(e.target.value);
+                          if (withdrawError) setWithdrawError(null);
+                        }}
+                        placeholder="Enter account holder name"
+                        className="w-full bg-transparent text-[#0a4642] font-semibold text-sm outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="withdraw-number"
+                      className="text-xs font-bold text-[#005953] block mb-1 ml-1"
+                    >
+                      Account Reference (Only last 4 digits stored)
+                    </label>
+                    <div className="farm-input-well rounded-2xl px-3.5 py-2 flex items-center gap-2.5 min-h-[50px]">
+                      <Hash className="w-5 h-5 text-[#007c74] shrink-0" />
+                      <span className="w-[2px] h-6 bg-[#e5b32e] rounded-full shrink-0" aria-hidden="true" />
+                      <input
+                        id="withdraw-number"
+                        type="text"
+                        maxLength={24}
+                        value={accountNumber}
+                        onChange={(e) => {
+                          setAccountNumber(e.target.value);
+                          if (withdrawError) setWithdrawError(null);
+                        }}
+                        placeholder="e.g. last 4 digits or account label"
+                        className="w-full bg-transparent text-[#0a4642] font-semibold text-sm outline-none"
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
 
               <div>
                 <div className="flex items-center justify-between mb-1 px-1">
@@ -542,8 +643,10 @@ export const WalletSection: React.FC<WalletSectionProps> = ({
                         {req.amountCoins} PKR · {req.method}
                       </p>
                       <p className="text-[#6c4820] truncate">
-                        {req.accountHolder} ({req.accountMasked}) ·{' '}
-                        {new Date(req.timestampMs).toLocaleDateString()}
+                        {req.method === 'Bank Transfer' && req.bankName
+                          ? `${req.bankName} · ${req.bankHolderName || req.accountHolder} (${req.bankAccountNo || req.accountMasked})`
+                          : `${req.accountHolder} (${req.accountMasked})`}{' '}
+                        · {new Date(req.timestampMs).toLocaleDateString()}
                       </p>
                     </div>
                     <span

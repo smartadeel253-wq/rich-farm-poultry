@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
-import { UserPlus, LogIn, Leaf } from 'lucide-react';
-import { BrandMark, BottomGoldWave, EggCrestIcon, FarmBarnIcon } from './BrandMark';
-import { InfoModal, InfoModalTopic } from './InfoModal';
+import { UserPlus, LogIn } from 'lucide-react';
+import { BrandMark, BottomGoldWave, FarmBarnIcon } from './BrandMark';
 
 interface LandingViewProps {
   onGoLogin: () => void;
@@ -16,9 +15,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
   activeUsername,
   onGoDashboard,
 }) => {
-  const [modalTopic, setModalTopic] = useState<InfoModalTopic>(null);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
-  const [henImgFailed, setHenImgFailed] = useState(false);
 
   return (
     <div className="farm-page-bg flex flex-col justify-between overflow-x-clip">
@@ -127,7 +124,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
           </div>
         </header>
 
-        {/* Right column on desktop: Welcome Banner + Register/Login + 3 Feature Tiles */}
+        {/* Right column on desktop: Welcome Banner + Register/Login */}
         <div className="w-full lg:col-span-5 flex flex-col items-center">
         {/* "Start Your Farm Journey" Curved Teal Banner */}
         <section className="w-full max-w-[396px] md:max-w-[540px] lg:max-w-full px-1 mb-3.5" aria-label="Welcome">
@@ -200,100 +197,8 @@ export const LandingView: React.FC<LandingViewProps> = ({
           )}
         </nav>
 
-        {/* Three Square Rounded Gold-Bordered Feature Tiles */}
-        <section
-          className="w-full max-w-[540px] lg:max-w-full px-1 grid grid-cols-3 gap-2 min-[380px]:gap-3"
-          aria-label="Explore our farm"
-        >
-          <button
-            type="button"
-            onClick={() => setModalTopic('fresh')}
-            className="gold-frame rounded-[20px] sm:rounded-[24px] p-[3px] sm:p-[3.5px] cursor-pointer transition-transform duration-150 hover:-translate-y-1 active:scale-[0.98]"
-          >
-            <span className="surface-teal rounded-[17px] sm:rounded-[20.5px] aspect-square w-full flex flex-col items-center justify-center gap-1 sm:gap-1.5 p-1.5 sm:p-2">
-              <EggCrestIcon className="w-10 h-10 min-[380px]:w-12 min-[380px]:h-12 sm:w-14 sm:h-14 drop-shadow-md" />
-              <span className="font-display font-bold text-[0.72rem] min-[380px]:text-[0.84rem] sm:text-[0.92rem] text-white whitespace-nowrap">
-                Farm Fresh
-              </span>
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setModalTopic('life')}
-            className="gold-frame rounded-[20px] sm:rounded-[24px] p-[3px] sm:p-[3.5px] cursor-pointer transition-transform duration-150 hover:-translate-y-1 active:scale-[0.98]"
-          >
-            <span className="surface-green rounded-[17px] sm:rounded-[20.5px] aspect-square w-full flex flex-col items-center justify-center gap-1 sm:gap-1.5 p-1.5 sm:p-2">
-              <Leaf className="w-10 h-10 min-[380px]:w-12 min-[380px]:h-12 sm:w-14 sm:h-14 text-[#eaffdc] drop-shadow-md" strokeWidth={2.2} />
-              <span className="font-display font-bold text-[0.72rem] min-[380px]:text-[0.84rem] sm:text-[0.92rem] text-[#173e00] whitespace-nowrap">
-                Farm Life
-              </span>
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setModalTopic('hens')}
-            className="gold-frame rounded-[20px] sm:rounded-[24px] p-[3px] sm:p-[3.5px] cursor-pointer transition-transform duration-150 hover:-translate-y-1 active:scale-[0.98]"
-          >
-            <span className="surface-amber rounded-[17px] sm:rounded-[20.5px] aspect-square w-full flex flex-col items-center justify-center gap-1 sm:gap-1.5 p-1.5 sm:p-2">
-              <FarmBarnIcon className="w-10 h-10 min-[380px]:w-12 min-[380px]:h-12 sm:w-14 sm:h-14 drop-shadow-md" />
-              <span className="font-display font-bold text-[0.72rem] min-[380px]:text-[0.84rem] sm:text-[0.92rem] text-[#4d2100] whitespace-nowrap">
-                Farmi Hens
-              </span>
-            </span>
-          </button>
-        </section>
         </div>
         </div>
-
-        {/* "Meet Our Farmi Hens" + Octagonal Orange Showcase Card */}
-        <section className="w-full px-1 flex flex-col items-center mb-4 md:mt-2" aria-label="Farmi Hens">
-          <div className="ribbon-gold-wrap mb-3.5">
-            <div className="surface-teal ribbon-gold-inner px-6 sm:px-10 py-2.5">
-              <h2 className="font-display font-extrabold text-[1.12rem] min-[380px]:text-[1.28rem] md:text-[1.4rem] text-white whitespace-nowrap">
-                Meet Our Farmi Hens
-              </h2>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setModalTopic('hens')}
-            className="oct-card-shell w-full max-w-[356px] md:max-w-[460px] lg:max-w-[520px] cursor-pointer text-left"
-            aria-label="Meet Our Farmi Hens — view all poultry breeds"
-          >
-            <div className="oct-card-inner relative flex items-center justify-between px-3 sm:px-6 py-3 min-h-[168px] sm:min-h-[196px]">
-              <div className="relative z-10 w-[56%] flex items-center justify-center">
-                {!henImgFailed ? (
-                  <img
-                    src="/src/assets/images/farmi_white_hen_1797678620484.jpg"
-                    alt="Farmi Hens: white hen"
-                    className="w-full aspect-[4/3] object-cover object-center scale-110"
-                    style={{
-                      maskImage: 'radial-gradient(ellipse 68% 76% at 50% 52%, #000 58%, transparent 100%)',
-                      WebkitMaskImage: 'radial-gradient(ellipse 68% 76% at 50% 52%, #000 58%, transparent 100%)',
-                    }}
-                    referrerPolicy="no-referrer"
-                    onError={() => setHenImgFailed(true)}
-                  />
-                ) : (
-                  <div className="w-full aspect-[4/3] flex items-center justify-center rounded-2xl bg-[#f59e0b]/40">
-                    <FarmBarnIcon className="w-16 h-16" />
-                  </div>
-                )}
-              </div>
-
-              <div className="relative z-10 w-[44%] flex flex-col items-center justify-center pr-1 sm:pr-3">
-                <span className="font-display font-black text-[1.95rem] min-[380px]:text-[2.45rem] md:text-[2.85rem] leading-[0.94] farmi-3d-text text-center">
-                  Farmi
-                  <br />
-                  Hens
-                </span>
-              </div>
-            </div>
-          </button>
-        </section>
 
         {/* Bottom "✦ Welcome to the Rich family ✦" Teal Ribbon */}
         <div className="w-full max-w-[396px] md:max-w-[500px] mb-2 text-center px-1">
@@ -315,13 +220,6 @@ export const LandingView: React.FC<LandingViewProps> = ({
       <footer className="w-full">
         <BottomGoldWave />
       </footer>
-
-      <InfoModal
-        topic={modalTopic}
-        onClose={() => setModalTopic(null)}
-        onGoRegister={onGoRegister}
-        onGoLogin={onGoLogin}
-      />
     </div>
   );
 };

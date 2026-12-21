@@ -21,15 +21,22 @@ import {
   Bird,
   Clock,
   LogIn,
+  Ban,
+  PauseCircle,
+  Trash2,
+  UserCheck,
 } from 'lucide-react';
 import {
   AppSettings,
   DEFAULT_APP_SETTINGS,
   DepositRequestRecord,
+  FarmUserAccount,
   HEN_BREEDS,
   HenBreedId,
   HenOrderRecord,
+  PAKISTAN_TOP_BANKS,
   SITE_NAME,
+  UserAccountStatus,
   WithdrawRequestRecord,
   createInitialFarmState,
   getTotalHens,
@@ -37,13 +44,16 @@ import {
 import {
   AdminSnapshot,
   adminAdjustUserFarm,
+  adminRemoveUser,
   adminResolveDepositRequest,
   adminResolveHenOrder,
   adminResolveWithdrawRequest,
+  adminSetUserAccountStatus,
   loadAdminSnapshot,
   savePublicAppSettings,
 } from '../lib/adminService';
 import { BrandMark } from './BrandMark';
+import { BankTransferLogo, PaymentBrandIcon } from './PaymentBrandIcons';
 
 type AdminTab = 'users' | 'orders' | 'withdrawals' | 'deposits' | 'referrals' | 'settings';
 
@@ -107,6 +117,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [adjCoins, setAdjCoins] = useState('0');
   const [adjWithdrawable, setAdjWithdrawable] = useState('0');
   const [adjNote, setAdjNote] = useState('');
+  const [statusNoteByUid, setStatusNoteByUid] = useState<Record<string, string>>({});
+  const [confirmRemoveUid, setConfirmRemoveUid] = useState<string | null>(null);
 
   // Editable live settings state
   const [settingsDraft, setSettingsDraft] = useState<AppSettings>({ ...DEFAULT_APP_SETTINGS });
@@ -235,25 +247,96 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     setBusyId(order.id);
     try {
       const currentFarm = snapshot.farmsByUid[order.ownerUid] || createInitialFarmState();
-      const nextFarm = await adminResolveHenOrder(order, currentFarm, action);
+      const result = await adminResolveHenOrder(order, currentFarm, action, snapshot.settings);
+      setSnapshot((prev) => {
+        if (!prev) return prev;
+        const nextFarms = { ...prev.farmsByUid, [order.ownerUid]: result.nextFarm };
+        if (result.referrerUid && result.referrerNextFarm) {
+          nextFarms[result.referrerUid] = result.referrerNextFarm;
+        }
+        return {
+          ...prev,
+          farmsByUid: nextFarms,
+          henOrders: prev.henOrders.map((o) =>
+            o.id === order.id ? { ...o, status: action === 'approve' ? 'Paid' : 'Cancelled' } : o,
+          ),
+        };
+      });
+      if (action === 'approve') {
+        const refMsg =
+          result.referrerBonusEggs > 0
+            ? ` + ${result.referrerBonusEggs} referral egg(s) credited to referrer.`
+            : '';
+        onToast(
+          `Released ${order.totalQty} hen(s) & ${result.starterEggsCredited} starter egg(s) to ${order.username}.${refMsg}`,
+        );
+      } else {
+        onToast(`Order cancelled for ${order.username}.`);
+      }
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Order update failed.', 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleSetUserStatus = async (user: FarmUserAccount, status: UserAccountStatus) => {
+    const uid = user.uid;
+    if (!uid) return;
+    const note = (statusNoteByUid[uid] || '').trim();
+    setBusyId(`st-${uid}`);
+    try {
+      await adminSetUserAccountStatus(uid, status, status === 'active' ? '' : note);
       setSnapshot((prev) =>
         prev
           ? {
               ...prev,
-              farmsByUid: { ...prev.farmsByUid, [order.ownerUid]: nextFarm },
-              henOrders: prev.henOrders.map((o) =>
-                o.id === order.id ? { ...o, status: action === 'approve' ? 'Paid' : 'Cancelled' } : o,
+              users: prev.users.map((u) =>
+                u.uid === uid
+                  ? { ...u, accountStatus: status, statusNote: status === 'active' ? '' : note }
+                  : u,
               ),
             }
           : prev,
       );
+      setStatusNoteByUid((prev) => ({ ...prev, [uid]: '' }));
       onToast(
-        action === 'approve'
-          ? `Approved & released ${order.totalQty} hen(s) to ${order.username}.`
-          : `Order cancelled for ${order.username}.`,
+        status === 'active'
+          ? `${user.username} reactivated.`
+          : `${user.username} marked ${status}.`,
       );
     } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Order update failed.', 'error');
+      onToast(err instanceof Error ? err.message : 'Failed to update user status.', 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleConfirmRemoveUser = async (user: FarmUserAccount) => {
+    const uid = user.uid;
+    if (!uid) return;
+    setBusyId(`rm-${uid}`);
+    try {
+      await adminRemoveUser(user);
+      setSnapshot((prev) => {
+        if (!prev) return prev;
+        const nextFarms = { ...prev.farmsByUid };
+        delete nextFarms[uid];
+        return {
+          ...prev,
+          users: prev.users.filter((u) => u.uid !== uid),
+          farmsByUid: nextFarms,
+          teamEdges: prev.teamEdges.filter((e) => e.memberUid !== uid && e.referrerUid !== uid),
+          henOrders: prev.henOrders.filter((o) => o.ownerUid !== uid),
+          depositRequests: prev.depositRequests.filter((d) => d.ownerUid !== uid),
+          withdrawRequests: prev.withdrawRequests.filter((w) => w.ownerUid !== uid),
+        };
+      });
+      setConfirmRemoveUid(null);
+      if (selectedUid === uid) setSelectedUid(null);
+      onToast(`Removed ${user.username}'s farm data from Firebase.`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Failed to remove user.', 'error');
     } finally {
       setBusyId(null);
     }
@@ -580,10 +663,29 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                 )}
                               </div>
                             </div>
-                            <span className="text-[10px] font-bold bg-[#fff1cc] border border-[#e3b74c] text-[#5a2c08] px-2 py-1 rounded-full shrink-0 tabular-nums">
-                              Logins: {user.loginCount || 1}
-                            </span>
+                            <div className="flex flex-col items-end gap-1 shrink-0">
+                              <span
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase ${
+                                  user.accountStatus === 'blocked'
+                                    ? 'bg-[#fee2e2] text-[#7f1d1d] border border-[#f87171]'
+                                    : user.accountStatus === 'suspended'
+                                      ? 'bg-[#fef3c7] text-[#78350f] border border-[#f59e0b]'
+                                      : 'bg-[#dcfce7] text-[#14532d] border border-[#86efac]'
+                                }`}
+                              >
+                                {user.accountStatus || 'active'}
+                              </span>
+                              <span className="text-[10px] font-bold bg-[#fff1cc] border border-[#e3b74c] text-[#5a2c08] px-2 py-0.5 rounded-full tabular-nums">
+                                Logins: {user.loginCount || 1}
+                              </span>
+                            </div>
                           </div>
+
+                          {user.statusNote && user.accountStatus && user.accountStatus !== 'active' && (
+                            <p className="rounded-xl bg-[#fff0ec] border border-[#e0705a] px-2.5 py-1.5 text-[11px] font-semibold text-[#8f2410]">
+                              Status Note: {user.statusNote}
+                            </p>
+                          )}
 
                           {/* Referral & Login Metadata */}
                           <div className="rounded-xl bg-[#fff8e9] border border-[#e8cfa0] px-3 py-2 text-[11px] text-[#5d3d1e] grid grid-cols-1 sm:grid-cols-2 gap-1.5">
@@ -600,6 +702,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                               <strong>Team:</strong> L1: {l1} · L2: {l2} · L3: {l3}
                             </p>
                             <p>
+                              <strong>Ref Eggs:</strong> {farm.referralEggsEarned || 0}
+                            </p>
+                            <p className="sm:col-span-2">
                               <strong>Last Login:</strong> {fmtDate(user.lastLoginAt || user.createdAt)}
                             </p>
                           </div>
@@ -630,6 +735,82 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                 Rs. {farm.withdrawableCoins || 0}
                               </p>
                             </div>
+                          </div>
+
+                          {/* Account Access Controls: Suspend / Block / Activate / Remove */}
+                          <div className="space-y-2 pt-0.5">
+                            <div className="flex flex-wrap gap-1.5">
+                              {user.accountStatus !== 'active' && (
+                                <button
+                                  type="button"
+                                  disabled={!user.uid || busyId === `st-${user.uid}`}
+                                  onClick={() => void handleSetUserStatus(user, 'active')}
+                                  className="flex-1 min-w-[90px] rounded-full bg-[#dcfce7] border border-[#4ade80] py-1.5 px-2 text-[11px] font-display font-black text-[#14532d] flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60"
+                                >
+                                  <UserCheck className="w-3.5 h-3.5" /> Activate
+                                </button>
+                              )}
+                              {user.accountStatus !== 'suspended' && (
+                                <button
+                                  type="button"
+                                  disabled={!user.uid || busyId === `st-${user.uid}`}
+                                  onClick={() => void handleSetUserStatus(user, 'suspended')}
+                                  className="flex-1 min-w-[90px] rounded-full bg-[#fef3c7] border border-[#f59e0b] py-1.5 px-2 text-[11px] font-display font-black text-[#78350f] flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60"
+                                >
+                                  <PauseCircle className="w-3.5 h-3.5" /> Suspend
+                                </button>
+                              )}
+                              {user.accountStatus !== 'blocked' && (
+                                <button
+                                  type="button"
+                                  disabled={!user.uid || busyId === `st-${user.uid}`}
+                                  onClick={() => void handleSetUserStatus(user, 'blocked')}
+                                  className="flex-1 min-w-[90px] rounded-full bg-[#fee2e2] border border-[#f87171] py-1.5 px-2 text-[11px] font-display font-black text-[#7f1d1d] flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60"
+                                >
+                                  <Ban className="w-3.5 h-3.5" /> Block
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={!user.uid || busyId === `rm-${user.uid}`}
+                                onClick={() =>
+                                  setConfirmRemoveUid(confirmRemoveUid === user.uid ? null : user.uid || null)
+                                }
+                                className="flex-1 min-w-[90px] rounded-full bg-[#fff5f5] border border-[#dc2626]/60 py-1.5 px-2 text-[11px] font-display font-black text-[#991b1b] flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" /> Remove
+                              </button>
+                            </div>
+
+                            {confirmRemoveUid === user.uid && (
+                              <div className="rounded-xl bg-[#fff0ec] border-2 border-[#dc2626] p-2.5 text-xs space-y-2">
+                                <p className="font-bold text-[#7f1d1d]">
+                                  Remove <strong>{user.username}</strong> and delete all their farm,
+                                  order, referral, and payout records from Firebase?
+                                </p>
+                                <p className="text-[11px] text-[#8f2410]">
+                                  This cannot be undone. (To prevent sign-in completely at the
+                                  Google Auth level, delete the account inside Firebase Console Auth.)
+                                </p>
+                                <div className="grid grid-cols-2 gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={busyId === `rm-${user.uid}`}
+                                    onClick={() => void handleConfirmRemoveUser(user)}
+                                    className="rounded-full bg-[#dc2626] text-white py-1.5 font-display font-black cursor-pointer disabled:opacity-60"
+                                  >
+                                    {busyId === `rm-${user.uid}` ? 'Removing...' : 'Confirm Remove'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmRemoveUid(null)}
+                                    className="rounded-full bg-white border border-[#d8b36a] text-[#004f4a] py-1.5 font-display font-black cursor-pointer"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              </div>
+                            )}
                           </div>
 
                           <button
@@ -708,6 +889,22 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                     value={adjNote}
                                     onChange={(e) => setAdjNote(e.target.value)}
                                     placeholder="e.g., Referral bonus or EasyPaisa payment verified"
+                                    className="w-full rounded-lg border border-[#d8b36a] bg-white px-2 py-1.5 font-semibold text-[#004f4a]"
+                                  />
+                                </label>
+                                <label className="space-y-1 col-span-2">
+                                  <span className="font-bold text-[#004f4a]">Suspend / Block Reason (optional)</span>
+                                  <input
+                                    type="text"
+                                    maxLength={160}
+                                    value={user.uid ? statusNoteByUid[user.uid] || '' : ''}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      if (user.uid) {
+                                        setStatusNoteByUid((prev) => ({ ...prev, [user.uid!]: val }));
+                                      }
+                                    }}
+                                    placeholder="Shown to the user if you click Suspend or Block"
                                     className="w-full rounded-lg border border-[#d8b36a] bg-white px-2 py-1.5 font-semibold text-[#004f4a]"
                                   />
                                 </label>
@@ -823,14 +1020,17 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       return (
                         <article key={wd.id} className="gold-frame-soft rounded-[22px] p-4 space-y-2.5">
                           <div className="flex items-start justify-between gap-2">
-                            <div>
-                              <h3 className="font-display font-black text-base text-[#004f4a]">
-                                {wd.username} · Rs. {wd.amountCoins}
-                              </h3>
-                              <p className="text-xs text-[#6c4820]">{fmtDate(wd.timestampMs)}</p>
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <PaymentBrandIcon method={wd.method} className="w-10 h-10" />
+                              <div className="min-w-0">
+                                <h3 className="font-display font-black text-base text-[#004f4a] truncate">
+                                  {wd.username} · Rs. {wd.amountCoins}
+                                </h3>
+                                <p className="text-xs text-[#6c4820]">{fmtDate(wd.timestampMs)}</p>
+                              </div>
                             </div>
                             <span
-                              className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
+                              className={`text-[10px] font-bold px-2.5 py-1 rounded-full shrink-0 ${
                                 wd.status === 'Approved'
                                   ? 'bg-[#dcfce7] text-[#14532d]'
                                   : wd.status === 'Rejected'
@@ -845,6 +1045,22 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             <strong>Method:</strong> {wd.method} · <strong>Holder:</strong>{' '}
                             {wd.accountHolder} ({wd.accountMasked})
                           </p>
+                          {(wd.method === 'Bank Transfer' || wd.bankHolderName || wd.bankName || wd.bankAccountNo) && (
+                            <div className="rounded-xl bg-[#fff8e9] border border-[#e8cfa0] p-2.5 grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] text-[#4a2e10]">
+                              <p className="min-w-0 break-words">
+                                <span className="block font-bold text-[#004f4a]">Bankholder Name</span>
+                                {wd.bankHolderName || wd.accountHolder || '—'}
+                              </p>
+                              <p className="min-w-0 break-words">
+                                <span className="block font-bold text-[#004f4a]">Bank Name</span>
+                                {wd.bankName || '—'}
+                              </p>
+                              <p className="min-w-0 break-all tabular-nums">
+                                <span className="block font-bold text-[#004f4a]">Bank Account No.</span>
+                                {wd.bankAccountNo || wd.accountMasked || '—'}
+                              </p>
+                            </div>
+                          )}
                           {isPending && (
                             <div className="grid grid-cols-2 gap-2 pt-1">
                               <button
@@ -1082,6 +1298,58 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       className="w-full rounded-xl border border-[#d8b36a] bg-white px-3 py-2 font-semibold text-[#004f4a]"
                     />
                   </label>
+                </div>
+
+                <div className="rounded-2xl bg-[#fff8e9] border border-[#e5c27b] p-3.5 space-y-2.5">
+                  <h3 className="font-display font-black text-xs text-[#004f4a] flex items-center gap-2">
+                    <BankTransferLogo className="w-7 h-7" />
+                    Bank Information (Displayed on Buy Hen Step 3 when Account No. is filled)
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                    <label className="space-y-1">
+                      <span className="font-bold text-[#004f4a]">Bankholder Name</span>
+                      <input
+                        type="text"
+                        maxLength={80}
+                        placeholder="e.g., Account Holder"
+                        value={settingsDraft.bankHolderName || ''}
+                        onChange={(e) =>
+                          setSettingsDraft((s) => ({ ...s, bankHolderName: e.target.value }))
+                        }
+                        className="w-full rounded-xl border border-[#d8b36a] bg-white px-3 py-2 font-semibold text-[#004f4a]"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="font-bold text-[#004f4a]">Bank Name</span>
+                      <select
+                        value={settingsDraft.bankName || ''}
+                        onChange={(e) =>
+                          setSettingsDraft((s) => ({ ...s, bankName: e.target.value }))
+                        }
+                        className="w-full rounded-xl border border-[#d8b36a] bg-white px-3 py-2 font-semibold text-[#004f4a]"
+                      >
+                        <option value="">Select bank</option>
+                        {PAKISTAN_TOP_BANKS.map((bank) => (
+                          <option key={bank} value={bank}>
+                            {bank}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="font-bold text-[#004f4a]">Bank Account No.</span>
+                      <input
+                        type="text"
+                        maxLength={40}
+                        placeholder="e.g., IBAN / Account No."
+                        value={settingsDraft.bankAccountNo || ''}
+                        onChange={(e) =>
+                          setSettingsDraft((s) => ({ ...s, bankAccountNo: e.target.value }))
+                        }
+                        className="w-full rounded-xl border border-[#d8b36a] bg-white px-3 py-2 font-semibold text-[#004f4a]"
+                      />
+                    </label>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">

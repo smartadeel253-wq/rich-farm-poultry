@@ -64,6 +64,15 @@
         },
         "loginCount": {
           "type": "integer"
+        },
+        "accountStatus": {
+          "type": "string",
+          "enum": ["active", "suspended", "blocked"]
+        },
+        "statusNote": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160
         }
       },
       "required": [
@@ -175,6 +184,7 @@
         "eggBasket": { "type": "number" },
         "pendingEggs": { "type": "number" },
         "totalEggsCollected": { "type": "number" },
+        "referralEggsEarned": { "type": "number" },
         "totalEarnedCoins": { "type": "number" },
         "totalWithdrawnCoins": { "type": "number" },
         "pendingWithdrawCoins": { "type": "number" },
@@ -432,6 +442,21 @@
           "minLength": 4,
           "maxLength": 32
         },
+        "bankHolderName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "bankName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "bankAccountNo": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
         "status": {
           "type": "string",
           "enum": ["Pending Withdrawal", "Pending Review", "Approved", "Rejected"]
@@ -486,6 +511,21 @@
           "type": "string",
           "minLength": 0,
           "maxLength": 200
+        },
+        "bankHolderName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "bankName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "bankAccountNo": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
         },
         "updatedAt": {
           "type": "string",

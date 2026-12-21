@@ -1,16 +1,18 @@
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
+  increment,
   limit,
   query,
   serverTimestamp,
   setDoc,
   Timestamp,
   updateDoc,
+  where,
   writeBatch,
-  increment,
 } from 'firebase/firestore';
 import {
   AppSettings,
@@ -21,8 +23,10 @@ import {
   HenBreedId,
   HenOrderRecord,
   PaymentMethod,
+  UserAccountStatus,
   WithdrawRequestRecord,
   createInitialFarmState,
+  getTotalHens,
 } from '../utils/farmLogic';
 import { db, handleFirestoreError, OperationType } from './firebase';
 
@@ -112,6 +116,12 @@ export async function fetchPublicAppSettings(): Promise<AppSettings> {
         typeof d.whatsappChannelUrl === 'string' && d.whatsappChannelUrl.trim()
           ? d.whatsappChannelUrl.trim()
           : DEFAULT_APP_SETTINGS.whatsappChannelUrl,
+      bankHolderName:
+        typeof d.bankHolderName === 'string' ? d.bankHolderName.trim() : '',
+      bankName:
+        typeof d.bankName === 'string' ? d.bankName.trim() : '',
+      bankAccountNo:
+        typeof d.bankAccountNo === 'string' ? d.bankAccountNo.trim() : '',
     };
   } catch {
     return { ...DEFAULT_APP_SETTINGS };
@@ -128,6 +138,9 @@ export async function savePublicAppSettings(settings: AppSettings): Promise<void
     easyPaisaAccountNumber: settings.easyPaisaAccountNumber.trim().slice(0, 30) || '03XX-XXXXXXX',
     ceoWhatsappNumber: settings.ceoWhatsappNumber.trim().slice(0, 25) || '923358852782',
     whatsappChannelUrl: settings.whatsappChannelUrl.trim().slice(0, 200),
+    bankHolderName: (settings.bankHolderName || '').trim().slice(0, 80),
+    bankName: (settings.bankName || '').trim().slice(0, 80),
+    bankAccountNo: (settings.bankAccountNo || '').trim().slice(0, 40),
     updatedAt: serverTimestamp(),
   };
   try {
@@ -147,6 +160,7 @@ function parseFarm(data: Record<string, unknown>): FarmState {
     eggBasket: typeof data.eggBasket === 'number' ? data.eggBasket : 0,
     pendingEggs: typeof data.pendingEggs === 'number' ? data.pendingEggs : 0,
     totalEggsCollected: typeof data.totalEggsCollected === 'number' ? data.totalEggsCollected : 0,
+    referralEggsEarned: typeof data.referralEggsEarned === 'number' ? data.referralEggsEarned : 0,
     totalEarnedCoins: typeof data.totalEarnedCoins === 'number' ? data.totalEarnedCoins : 0,
     totalWithdrawnCoins: typeof data.totalWithdrawnCoins === 'number' ? data.totalWithdrawnCoins : 0,
     pendingWithdrawCoins:
@@ -194,6 +208,11 @@ export async function loadAdminSnapshot(): Promise<AdminSnapshot> {
           referredByUid: typeof data.referredByUid === 'string' ? data.referredByUid : '',
           lastLoginAt: data.lastLoginAt ? toMillis(data.lastLoginAt) : undefined,
           loginCount: typeof data.loginCount === 'number' ? data.loginCount : 0,
+          accountStatus:
+            data.accountStatus === 'suspended' || data.accountStatus === 'blocked'
+              ? (data.accountStatus as UserAccountStatus)
+              : 'active',
+          statusNote: typeof data.statusNote === 'string' ? data.statusNote : '',
         };
       })
       .sort((a, b) => (b.lastLoginAt || b.createdAt) - (a.lastLoginAt || a.createdAt));
@@ -271,6 +290,9 @@ export async function loadAdminSnapshot(): Promise<AdminSnapshot> {
           amountCoins: typeof data.amountCoins === 'number' ? data.amountCoins : 0,
           accountHolder: String(data.accountHolder || ''),
           accountMasked: String(data.accountMasked || '****'),
+          bankHolderName: typeof data.bankHolderName === 'string' ? data.bankHolderName : '',
+          bankName: typeof data.bankName === 'string' ? data.bankName : '',
+          bankAccountNo: typeof data.bankAccountNo === 'string' ? data.bankAccountNo : '',
           status: (data.status as WithdrawRequestRecord['status']) || 'Pending Withdrawal',
           timestampMs: toMillis(data.timestampMs ?? data.createdAt),
         };
@@ -299,6 +321,7 @@ function buildCompactFarm(uid: string, farm: FarmState) {
     eggBasket: Math.max(0, Math.min(1000000, Math.round(farm.eggBasket))),
     pendingEggs: Math.max(0, Math.min(1000000, Math.round(farm.pendingEggs))),
     totalEggsCollected: Math.max(0, Math.min(10000000, Math.round(farm.totalEggsCollected))),
+    referralEggsEarned: Math.max(0, Math.min(10000000, Math.round(farm.referralEggsEarned || 0))),
     totalEarnedCoins: Math.max(0, Math.min(100000000, Math.round(farm.totalEarnedCoins))),
     totalWithdrawnCoins: Math.max(0, Math.min(100000000, Math.round(farm.totalWithdrawnCoins))),
     pendingWithdrawCoins: Math.max(0, Math.min(100000000, Math.round(farm.pendingWithdrawCoins))),
@@ -329,15 +352,20 @@ export async function adminAdjustUserFarm(params: {
   note: string;
 }): Promise<FarmState> {
   const { uid, currentFarm, breedId, henDelta, eggDelta, coinsDelta, withdrawableDelta, note } = params;
+  const prevTotalHens = getTotalHens(currentFarm);
+  const nextOwnedHens = {
+    ...currentFarm.ownedHens,
+    [breedId]: Math.max(0, Math.min(10000, Math.floor((currentFarm.ownedHens[breedId] || 0) + henDelta))),
+  };
+  const nextTotalHens = Object.values(nextOwnedHens).reduce((acc, v) => acc + v, 0);
   const nextFarm: FarmState = {
     ...currentFarm,
     coins: Math.max(0, Math.round(currentFarm.coins + coinsDelta)),
     withdrawableCoins: Math.max(0, Math.round((currentFarm.withdrawableCoins || 0) + withdrawableDelta)),
     eggBasket: Math.max(0, Math.round(currentFarm.eggBasket + eggDelta)),
-    ownedHens: {
-      ...currentFarm.ownedHens,
-      [breedId]: Math.max(0, Math.min(10000, Math.floor((currentFarm.ownedHens[breedId] || 0) + henDelta))),
-    },
+    ownedHens: nextOwnedHens,
+    lastCollectedAt:
+      prevTotalHens === 0 && nextTotalHens > 0 ? Date.now() : currentFarm.lastCollectedAt,
   };
 
   const parts: string[] = [];
@@ -374,18 +402,39 @@ export async function adminResolveHenOrder(
   order: HenOrderRecord,
   currentFarm: FarmState,
   action: 'approve' | 'cancel',
-): Promise<FarmState> {
+  settings?: AppSettings,
+): Promise<{
+  nextFarm: FarmState;
+  starterEggsCredited: number;
+  referrerUid?: string;
+  referrerNextFarm?: FarmState;
+  referrerBonusEggs: number;
+}> {
+  const now = Date.now();
   const nextFarm: FarmState = {
     ...currentFarm,
     ownedHens: { ...currentFarm.ownedHens },
   };
   const batch = writeBatch(db);
+  let starterEggsCredited = 0;
+  let referrerUid: string | undefined;
+  let referrerNextFarm: FarmState | undefined;
+  let referrerBonusEggs = 0;
 
   if (action === 'approve') {
     for (const item of order.items) {
       const bId: HenBreedId = item.breedId || 'classic-white';
       nextFarm.ownedHens[bId] = Math.min(10000, Math.floor((nextFarm.ownedHens[bId] || 0) + item.qty));
     }
+    // 1 starter egg credited immediately per hen purchased; 24h cycle begins now.
+    starterEggsCredited = Math.max(0, Math.round(order.totalQty));
+    nextFarm.eggBasket = Math.min(1000000, Math.round(nextFarm.eggBasket + starterEggsCredited));
+    nextFarm.totalEggsCollected = Math.min(
+      10000000,
+      Math.round(nextFarm.totalEggsCollected + starterEggsCredited),
+    );
+    nextFarm.lastCollectedAt = now;
+
     batch.update(doc(db, 'farms', order.ownerUid), buildCompactFarm(order.ownerUid, nextFarm));
     batch.update(doc(db, 'henOrders', order.id), {
       status: 'Paid',
@@ -395,14 +444,57 @@ export async function adminResolveHenOrder(
       ownerUid: order.ownerUid,
       type: 'buy',
       title: `Hens Released #${order.id.slice(-6).toUpperCase()}`,
-      detail: `${order.totalQty} hen(s) approved & released by Admin`.slice(0, 200),
+      detail: `${order.totalQty} hen(s) released + ${starterEggsCredited} starter egg(s) credited`.slice(0, 200),
       amountCoins: -Math.round(order.totalAmount),
-      eggs: 0,
+      eggs: starterEggsCredited,
       method: 'Easypaisa Verified',
       status: 'Paid',
-      timestampMs: Date.now(),
+      timestampMs: now,
       createdAt: serverTimestamp(),
     });
+
+    // Credit referral bonus (default 2 eggs per hen purchased) to the direct referrer.
+    const perHenRefBonus = Math.max(0, Math.round(settings?.referEggsBonus ?? DEFAULT_APP_SETTINGS.referEggsBonus));
+    if (perHenRefBonus > 0 && starterEggsCredited > 0) {
+      const buyerSnap = await getDoc(doc(db, 'users', order.ownerUid));
+      const buyerData = buyerSnap.exists() ? (buyerSnap.data() as Record<string, unknown>) : null;
+      const directRefUid =
+        buyerData && typeof buyerData.referredByUid === 'string' ? buyerData.referredByUid.trim() : '';
+
+      if (directRefUid && directRefUid !== order.ownerUid) {
+        const refFarmSnap = await getDoc(doc(db, 'farms', directRefUid));
+        if (refFarmSnap.exists()) {
+          const refFarm = parseFarm(refFarmSnap.data() as Record<string, unknown>);
+          referrerBonusEggs = starterEggsCredited * perHenRefBonus;
+          referrerUid = directRefUid;
+          referrerNextFarm = {
+            ...refFarm,
+            eggBasket: Math.min(1000000, Math.round(refFarm.eggBasket + referrerBonusEggs)),
+            totalEggsCollected: Math.min(
+              10000000,
+              Math.round(refFarm.totalEggsCollected + referrerBonusEggs),
+            ),
+            referralEggsEarned: Math.min(
+              10000000,
+              Math.round((refFarm.referralEggsEarned || 0) + referrerBonusEggs),
+            ),
+          };
+          batch.update(doc(db, 'farms', directRefUid), buildCompactFarm(directRefUid, referrerNextFarm));
+          batch.set(doc(db, 'farms', directRefUid, 'transactions', makeId('tx-ref')), {
+            ownerUid: directRefUid,
+            type: 'bonus',
+            title: 'Referral Egg Bonus',
+            detail: `${order.username} bought ${order.totalQty} hen(s) · +${referrerBonusEggs} referral egg(s)`.slice(0, 200),
+            amountCoins: 0,
+            eggs: referrerBonusEggs,
+            method: 'Affiliate Bonus',
+            status: 'Completed',
+            timestampMs: now,
+            createdAt: serverTimestamp(),
+          });
+        }
+      }
+    }
   } else {
     batch.update(doc(db, 'henOrders', order.id), {
       status: 'Cancelled',
@@ -417,7 +509,7 @@ export async function adminResolveHenOrder(
       eggs: 0,
       method: 'Admin Control',
       status: 'Cancelled',
-      timestampMs: Date.now(),
+      timestampMs: now,
       createdAt: serverTimestamp(),
     });
   }
@@ -427,7 +519,77 @@ export async function adminResolveHenOrder(
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `henOrders/${order.id}`);
   }
-  return nextFarm;
+  return { nextFarm, starterEggsCredited, referrerUid, referrerNextFarm, referrerBonusEggs };
+}
+
+export async function adminSetUserAccountStatus(
+  uid: string,
+  status: UserAccountStatus,
+  note = '',
+): Promise<void> {
+  const path = `users/${uid}`;
+  try {
+    await updateDoc(doc(db, 'users', uid), {
+      accountStatus: status,
+      statusNote: note.trim().slice(0, 160),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function adminRemoveUser(user: FarmUserAccount): Promise<void> {
+  const uid = user.uid;
+  if (!uid) return;
+  try {
+    const [txSnap, ordSnap, depSnap, wdSnap, edgeMemberSnap, edgeRefSnap] = await Promise.all([
+      getDocs(collection(db, 'farms', uid, 'transactions')),
+      getDocs(query(collection(db, 'henOrders'), where('ownerUid', '==', uid))),
+      getDocs(query(collection(db, 'depositRequests'), where('ownerUid', '==', uid))),
+      getDocs(query(collection(db, 'withdrawRequests'), where('ownerUid', '==', uid))),
+      getDocs(query(collection(db, 'teamEdges'), where('memberUid', '==', uid))),
+      getDocs(query(collection(db, 'teamEdges'), where('referrerUid', '==', uid))),
+    ]);
+
+    const targets: ReturnType<typeof doc>[] = [];
+    txSnap.docs.forEach((d) => targets.push(d.ref));
+    ordSnap.docs.forEach((d) => targets.push(d.ref));
+    depSnap.docs.forEach((d) => targets.push(d.ref));
+    wdSnap.docs.forEach((d) => targets.push(d.ref));
+
+    const seenEdgeIds = new Set<string>();
+    [...edgeMemberSnap.docs, ...edgeRefSnap.docs].forEach((d) => {
+      if (!seenEdgeIds.has(d.id)) {
+        seenEdgeIds.add(d.id);
+        targets.push(d.ref);
+      }
+    });
+
+    if (user.referralCode) {
+      targets.push(doc(db, 'referrals', user.referralCode.trim().toUpperCase()));
+    }
+    targets.push(doc(db, 'farms', uid));
+    targets.push(doc(db, 'users', uid));
+
+    // Firestore batches allow up to 500 ops; chunk cleanly at 400.
+    for (let i = 0; i < targets.length; i += 400) {
+      const chunk = targets.slice(i, i + 400);
+      const batch = writeBatch(db);
+      for (const ref of chunk) {
+        batch.delete(ref);
+      }
+      await batch.commit();
+    }
+  } catch (error) {
+    // Fallback for single-doc delete path error context.
+    try {
+      await deleteDoc(doc(db, 'users', uid));
+    } catch {
+      // Ignore secondary error.
+    }
+    handleFirestoreError(error, OperationType.DELETE, `users/${uid}`);
+  }
 }
 
 export async function adminResolveWithdrawRequest(

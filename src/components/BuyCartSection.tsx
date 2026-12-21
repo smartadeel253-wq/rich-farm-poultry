@@ -14,6 +14,7 @@ import {
   History,
 } from 'lucide-react';
 import {
+  AppSettings,
   CartItem,
   EASYPAISA_PLACEHOLDER,
   FARMI_HEN_PLAN,
@@ -21,11 +22,13 @@ import {
   HenOrderRecord,
 } from '../utils/farmLogic';
 import { EggCrestIcon } from './BrandMark';
+import { BankTransferLogo, EasyPaisaLogo } from './PaymentBrandIcons';
 
 interface BuyCartSectionProps {
   farm: FarmState;
   cart: CartItem[];
   henOrders: HenOrderRecord[];
+  appSettings?: AppSettings;
   onSubmitDirectOrder: (
     item: CartItem,
     trxReference: string,
@@ -35,18 +38,12 @@ interface BuyCartSectionProps {
 }
 
 const EasyPaisaBadge: React.FC<{ size?: 'sm' | 'md' }> = ({ size = 'md' }) => (
-  <span
-    className={`${
-      size === 'sm' ? 'w-9 h-9 text-lg' : 'w-11 h-11 text-xl'
-    } rounded-xl bg-gradient-to-b from-[#34d058] via-[#1ea845] to-[#0f6b2b] border-2 border-[#f3c74a] text-white font-display font-black italic flex items-center justify-center shrink-0 shadow-sm`}
-    aria-hidden="true"
-  >
-    e
-  </span>
+  <EasyPaisaLogo className={size === 'sm' ? 'w-9 h-9' : 'w-11 h-11'} />
 );
 
 export const BuyCartSection: React.FC<BuyCartSectionProps> = ({
   henOrders,
+  appSettings,
   onSubmitDirectOrder,
   onOpenHistory,
 }) => {
@@ -55,13 +52,22 @@ export const BuyCartSection: React.FC<BuyCartSectionProps> = ({
   const [trxId, setTrxId] = useState('');
   const [screenshotName, setScreenshotName] = useState('');
   const [screenshotPreview, setScreenshotPreview] = useState<string | null>(null);
-  const [copiedField, setCopiedField] = useState<'name' | 'number' | null>(null);
+  const [copiedField, setCopiedField] = useState<
+    'name' | 'number' | 'bankHolder' | 'bankName' | 'bankAccountNo' | null
+  >(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastOrderId, setLastOrderId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const totalAmount = quantity * FARMI_HEN_PLAN.priceRs;
+  const easyPaisaName =
+    appSettings?.easyPaisaAccountName?.trim() || EASYPAISA_PLACEHOLDER.accountName;
+  const easyPaisaNumber =
+    appSettings?.easyPaisaAccountNumber?.trim() || EASYPAISA_PLACEHOLDER.accountNumber;
+  const hasBankInfo = Boolean(
+    appSettings?.bankAccountNo?.trim() || appSettings?.bankName?.trim() || appSettings?.bankHolderName?.trim(),
+  );
+  const totalAmount = quantity * (appSettings?.henPriceRs ?? FARMI_HEN_PLAN.priceRs);
   const pendingOrdersCount = henOrders.filter(
     (o) => o.status === 'Pending Easypaisa Verification',
   ).length;
@@ -72,7 +78,10 @@ export const BuyCartSection: React.FC<BuyCartSectionProps> = ({
     setQuantity(Math.min(100, Math.max(1, clean)));
   };
 
-  const handleCopy = async (field: 'name' | 'number', value: string) => {
+  const handleCopy = async (
+    field: 'name' | 'number' | 'bankHolder' | 'bankName' | 'bankAccountNo',
+    value: string,
+  ) => {
     try {
       await navigator.clipboard.writeText(value);
     } catch {
@@ -116,7 +125,7 @@ export const BuyCartSection: React.FC<BuyCartSectionProps> = ({
       const orderItem: CartItem = {
         breedId: FARMI_HEN_PLAN.breedId,
         name: FARMI_HEN_PLAN.name,
-        unitPrice: FARMI_HEN_PLAN.priceRs,
+        unitPrice: appSettings?.henPriceRs ?? FARMI_HEN_PLAN.priceRs,
         qty: quantity,
         imageUrl: FARMI_HEN_PLAN.imageUrl,
       };
@@ -357,12 +366,17 @@ export const BuyCartSection: React.FC<BuyCartSectionProps> = ({
             </div>
           </div>
 
-          {/* Total Bar */}
-          <div className="w-full farm-card-cream rounded-2xl px-4 py-2.5 flex items-center justify-between">
-            <span className="font-display font-extrabold text-base text-[#004f4a]">Total</span>
-            <span className="rounded-full surface-teal border border-[#f2c33d] px-4 py-1 font-display font-black text-lg text-white tabular-nums">
-              Rs. {totalAmount}
-            </span>
+          {/* Total Bar + Instant Starter Eggs Note */}
+          <div className="w-full farm-card-cream rounded-2xl px-4 py-2.5 space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="font-display font-extrabold text-base text-[#004f4a]">Total</span>
+              <span className="rounded-full surface-teal border border-[#f2c33d] px-4 py-1 font-display font-black text-lg text-white tabular-nums">
+                Rs. {totalAmount}
+              </span>
+            </div>
+            <p className="text-[11px] font-bold text-[#2c7a00] text-center">
+              Includes +{quantity} instant starter {quantity === 1 ? 'egg' : 'eggs'} credited upon approval!
+            </p>
           </div>
 
           {/* Continue Button */}
@@ -477,12 +491,12 @@ export const BuyCartSection: React.FC<BuyCartSectionProps> = ({
                 <input
                   type="text"
                   readOnly
-                  value={EASYPAISA_PLACEHOLDER.accountName}
+                  value={easyPaisaName}
                   className="flex-1 min-w-0 rounded-xl bg-[#fffdf7] border border-[#dfb870] px-3 py-2 text-sm font-bold text-[#004f4a] outline-none"
                 />
                 <button
                   type="button"
-                  onClick={() => void handleCopy('name', EASYPAISA_PLACEHOLDER.accountName)}
+                  onClick={() => void handleCopy('name', easyPaisaName)}
                   className="rounded-xl surface-teal border border-[#f2c33d] px-3 py-2 text-xs font-extrabold text-white cursor-pointer min-h-[38px] flex items-center gap-1 shrink-0"
                 >
                   {copiedField === 'name' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
@@ -499,12 +513,12 @@ export const BuyCartSection: React.FC<BuyCartSectionProps> = ({
                 <input
                   type="text"
                   readOnly
-                  value={EASYPAISA_PLACEHOLDER.accountNumber}
+                  value={easyPaisaNumber}
                   className="flex-1 min-w-0 rounded-xl bg-[#fffdf7] border border-[#dfb870] px-3 py-2 text-sm font-bold text-[#004f4a] tabular-nums outline-none"
                 />
                 <button
                   type="button"
-                  onClick={() => void handleCopy('number', EASYPAISA_PLACEHOLDER.accountNumber)}
+                  onClick={() => void handleCopy('number', easyPaisaNumber)}
                   className="rounded-xl surface-teal border border-[#f2c33d] px-3 py-2 text-xs font-extrabold text-white cursor-pointer min-h-[38px] flex items-center gap-1 shrink-0"
                 >
                   {copiedField === 'number' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
@@ -513,6 +527,89 @@ export const BuyCartSection: React.FC<BuyCartSectionProps> = ({
               </div>
             </div>
           </div>
+
+          {hasBankInfo && (
+            <div className="farm-card-cream rounded-2xl p-4 space-y-3">
+              <div className="flex items-center gap-3 pb-2 border-b border-[#ecd096]">
+                <BankTransferLogo className="w-11 h-11" />
+                <span className="h-7 w-[1.5px] bg-[#d9b263]" aria-hidden="true" />
+                <div className="min-w-0">
+                  <p className="font-display font-black text-lg text-[#004f4a] leading-tight">
+                    Bank Transfer
+                  </p>
+                  <p className="text-[11px] font-semibold text-[#6c4820]">
+                    Optional bank account for payment
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-extrabold text-[#004f4a] block mb-1">
+                  Bankholder Name
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={appSettings?.bankHolderName || ''}
+                    className="flex-1 min-w-0 rounded-xl bg-[#fffdf7] border border-[#dfb870] px-3 py-2 text-sm font-bold text-[#004f4a] outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleCopy('bankHolder', appSettings?.bankHolderName || '')}
+                    className="rounded-xl surface-teal border border-[#f2c33d] px-3 py-2 text-xs font-extrabold text-white cursor-pointer min-h-[38px] flex items-center gap-1 shrink-0"
+                  >
+                    {copiedField === 'bankHolder' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copiedField === 'bankHolder' ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-extrabold text-[#004f4a] block mb-1">
+                  Bank Name
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={appSettings?.bankName || ''}
+                    className="flex-1 min-w-0 rounded-xl bg-[#fffdf7] border border-[#dfb870] px-3 py-2 text-sm font-bold text-[#004f4a] outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleCopy('bankName', appSettings?.bankName || '')}
+                    className="rounded-xl surface-teal border border-[#f2c33d] px-3 py-2 text-xs font-extrabold text-white cursor-pointer min-h-[38px] flex items-center gap-1 shrink-0"
+                  >
+                    {copiedField === 'bankName' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copiedField === 'bankName' ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-extrabold text-[#004f4a] block mb-1">
+                  Bank Account No.
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={appSettings?.bankAccountNo || ''}
+                    className="flex-1 min-w-0 rounded-xl bg-[#fffdf7] border border-[#dfb870] px-3 py-2 text-sm font-bold text-[#004f4a] tabular-nums outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleCopy('bankAccountNo', appSettings?.bankAccountNo || '')}
+                    className="rounded-xl surface-teal border border-[#f2c33d] px-3 py-2 text-xs font-extrabold text-white cursor-pointer min-h-[38px] flex items-center gap-1 shrink-0"
+                  >
+                    {copiedField === 'bankAccountNo' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copiedField === 'bankAccountNo' ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Transaction ID Box */}
           <div className="farm-card-cream rounded-2xl p-4 space-y-1.5">

@@ -15,6 +15,7 @@ import {
   Timestamp,
 } from 'firebase/firestore';
 import {
+  BankTransferDetails,
   CartItem,
   DepositRequestRecord,
   FarmState,
@@ -24,12 +25,14 @@ import {
   TeamMemberRecord,
   TeamSummary,
   TransactionEntry,
+  UserAccountStatus,
   WithdrawRequestRecord,
   createInitialFarmState,
   generateReferralCode,
   getCartTotals,
   maskAccountReference,
   sanitizeReferralCode,
+  toAlnumUsername,
 } from '../utils/farmLogic';
 import { db, handleFirestoreError, OperationType } from './firebase';
 
@@ -52,6 +55,7 @@ function compactFarmDoc(uid: string, farm: FarmState) {
     eggBasket: Math.max(0, Math.round(farm.eggBasket)),
     pendingEggs: Math.max(0, Math.round(farm.pendingEggs)),
     totalEggsCollected: Math.max(0, Math.round(farm.totalEggsCollected)),
+    referralEggsEarned: Math.max(0, Math.round(farm.referralEggsEarned || 0)),
     totalEarnedCoins: Math.max(0, Math.round(farm.totalEarnedCoins)),
     totalWithdrawnCoins: Math.max(0, Math.round(farm.totalWithdrawnCoins)),
     pendingWithdrawCoins: Math.max(0, Math.round(farm.pendingWithdrawCoins)),
@@ -81,6 +85,8 @@ function parseFarmState(data: Record<string, unknown>, base: FarmState): FarmSta
     pendingEggs: typeof data.pendingEggs === 'number' ? data.pendingEggs : base.pendingEggs,
     totalEggsCollected:
       typeof data.totalEggsCollected === 'number' ? data.totalEggsCollected : base.totalEggsCollected,
+    referralEggsEarned:
+      typeof data.referralEggsEarned === 'number' ? data.referralEggsEarned : 0,
     totalEarnedCoins:
       typeof data.totalEarnedCoins === 'number' ? data.totalEarnedCoins : base.totalEarnedCoins,
     totalWithdrawnCoins:
@@ -125,6 +131,11 @@ export async function fetchUserProfile(uid: string): Promise<FarmUserAccount | n
       referredByUid: typeof d.referredByUid === 'string' ? d.referredByUid : '',
       lastLoginAt: d.lastLoginAt ? toMillis(d.lastLoginAt) : undefined,
       loginCount: typeof d.loginCount === 'number' ? d.loginCount : 0,
+      accountStatus:
+        d.accountStatus === 'suspended' || d.accountStatus === 'blocked'
+          ? (d.accountStatus as UserAccountStatus)
+          : 'active',
+      statusNote: typeof d.statusNote === 'string' ? d.statusNote : '',
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
@@ -213,8 +224,9 @@ export async function completeUserOnboarding(
 
   const batch = writeBatch(db);
   const email = (firebaseUser.email || `${uid}@richpoultryfarm.com`).slice(0, 120);
-  const cleanUsername = username.trim().slice(0, 20);
-  const usernameKey = cleanUsername.toLowerCase();
+  const cleanUsername = username.trim().replace(/\s+/g, ' ').slice(0, 20);
+  const alnumUsername = toAlnumUsername(cleanUsername);
+  const usernameKey = alnumUsername.toLowerCase();
   const cleanWhatsapp = whatsapp.trim().slice(0, 25);
 
   batch.set(doc(db, 'users', uid), {
@@ -235,7 +247,7 @@ export async function completeUserOnboarding(
   batch.set(doc(db, 'referrals', referralCode), {
     code: referralCode,
     ownerUid: uid,
-    ownerUsername: cleanUsername,
+    ownerUsername: alnumUsername,
     uplineL2Uid: refLookup ? refLookup.ownerUid : '',
     uplineL3Uid: refLookup ? refLookup.uplineL2Uid : '',
     createdAt: serverTimestamp(),
@@ -245,7 +257,7 @@ export async function completeUserOnboarding(
     batch.set(doc(db, 'teamEdges', `L1-${refLookup.ownerUid}-${uid}`), {
       referrerUid: refLookup.ownerUid,
       memberUid: uid,
-      memberUsername: cleanUsername,
+      memberUsername: alnumUsername,
       referralCode: refLookup.code,
       level: 1,
       createdAt: serverTimestamp(),
@@ -254,7 +266,7 @@ export async function completeUserOnboarding(
       batch.set(doc(db, 'teamEdges', `L2-${refLookup.uplineL2Uid}-${uid}`), {
         referrerUid: refLookup.uplineL2Uid,
         memberUid: uid,
-        memberUsername: cleanUsername,
+        memberUsername: alnumUsername,
         referralCode: refLookup.code,
         level: 2,
         createdAt: serverTimestamp(),
@@ -264,7 +276,7 @@ export async function completeUserOnboarding(
       batch.set(doc(db, 'teamEdges', `L3-${refLookup.uplineL3Uid}-${uid}`), {
         referrerUid: refLookup.uplineL3Uid,
         memberUid: uid,
-        memberUsername: cleanUsername,
+        memberUsername: alnumUsername,
         referralCode: refLookup.code,
         level: 3,
         createdAt: serverTimestamp(),
@@ -452,7 +464,7 @@ export async function submitHenOrderEasypaisa(
   const orderId = makeId('ord');
   const txId = makeId('tx-ord');
   const { totalQty, totalAmount } = getCartTotals(cart);
-  const cleanUsername = username.trim().slice(0, 20);
+  const cleanUsername = toAlnumUsername(username);
   const cleanRef = trxReference.trim().slice(0, 64);
   const rawHint = mobileInput.trim();
   const cleanMobileHint = rawHint.startsWith('img:')
@@ -524,6 +536,9 @@ export function subscribeWithdrawRequests(
             amountCoins: typeof data.amountCoins === 'number' ? data.amountCoins : 0,
             accountHolder: String(data.accountHolder || ''),
             accountMasked: String(data.accountMasked || '****'),
+            bankHolderName: typeof data.bankHolderName === 'string' ? data.bankHolderName : '',
+            bankName: typeof data.bankName === 'string' ? data.bankName : '',
+            bankAccountNo: typeof data.bankAccountNo === 'string' ? data.bankAccountNo : '',
             status: (data.status as WithdrawRequestRecord['status']) || 'Pending Withdrawal',
             timestampMs: toMillis(data.timestampMs ?? data.createdAt),
           };
@@ -612,7 +627,7 @@ export async function submitDepositRequest(
   const txId = makeId('tx-dep');
   const cleanRef = trxReference.trim().slice(0, 64);
   const cleanNote = note.trim().slice(0, 160);
-  const cleanUsername = username.trim().slice(0, 20);
+  const cleanUsername = toAlnumUsername(username);
 
   const batch = writeBatch(db);
   batch.set(doc(db, 'depositRequests', reqId), {
@@ -656,14 +671,20 @@ export async function submitWithdrawRequest(
   accountHolder: string,
   accountNumber: string,
   amountCoins: number,
+  bankDetails?: BankTransferDetails,
 ) {
   const now = Date.now();
   const reqId = makeId('wd');
   const txId = makeId('tx-wd');
-  const cleanHolder = accountHolder.trim().slice(0, 80);
-  const masked = maskAccountReference(accountNumber).slice(0, 32);
-  const cleanUsername = username.trim().slice(0, 20);
+  const isBank = method === 'Bank Transfer';
+  const cleanBankHolder = isBank ? (bankDetails?.bankHolderName ?? accountHolder).trim().slice(0, 80) : '';
+  const cleanBankName = isBank ? (bankDetails?.bankName ?? '').trim().slice(0, 80) : '';
+  const cleanBankAcc = isBank ? (bankDetails?.bankAccountNo ?? accountNumber).trim().slice(0, 40) : '';
+  const cleanHolder = (isBank ? cleanBankHolder : accountHolder).trim().slice(0, 80);
+  const masked = maskAccountReference(isBank ? cleanBankAcc : accountNumber).slice(0, 32);
+  const cleanUsername = toAlnumUsername(username);
   const roundedAmount = Math.round(amountCoins);
+  const detailPrefix = cleanBankName ? `${cleanBankName} · ` : '';
 
   const batch = writeBatch(db);
   batch.update(doc(db, 'farms', uid), compactFarmDoc(uid, updatedFarm));
@@ -675,6 +696,9 @@ export async function submitWithdrawRequest(
     amountCoins: roundedAmount,
     accountHolder: cleanHolder,
     accountMasked: masked,
+    bankHolderName: cleanBankHolder,
+    bankName: cleanBankName,
+    bankAccountNo: cleanBankAcc,
     status: 'Pending Withdrawal',
     timestampMs: now,
     createdAt: serverTimestamp(),
@@ -685,7 +709,7 @@ export async function submitWithdrawRequest(
     ownerUid: uid,
     type: 'withdraw',
     title: 'Pending Withdrawal',
-    detail: `${method} · ${cleanHolder} (${masked})`.slice(0, 200),
+    detail: `${method} · ${detailPrefix}${cleanHolder} (${masked})`.slice(0, 200),
     amountCoins: -roundedAmount,
     eggs: 0,
     method,
@@ -712,15 +736,21 @@ export async function submitMarketEggSale(
   method: PaymentMethod,
   accountHolder: string,
   accountNumber: string,
+  bankDetails?: BankTransferDetails,
 ) {
   const now = Date.now();
   const reqId = makeId('wd-egg');
   const txId = makeId('tx-sell');
-  const cleanHolder = accountHolder.trim().slice(0, 80);
-  const masked = maskAccountReference(accountNumber).slice(0, 32);
-  const cleanUsername = username.trim().slice(0, 20);
+  const isBank = method === 'Bank Transfer';
+  const cleanBankHolder = isBank ? (bankDetails?.bankHolderName ?? accountHolder).trim().slice(0, 80) : '';
+  const cleanBankName = isBank ? (bankDetails?.bankName ?? '').trim().slice(0, 80) : '';
+  const cleanBankAcc = isBank ? (bankDetails?.bankAccountNo ?? accountNumber).trim().slice(0, 40) : '';
+  const cleanHolder = (isBank ? cleanBankHolder : accountHolder).trim().slice(0, 80);
+  const masked = maskAccountReference(isBank ? cleanBankAcc : accountNumber).slice(0, 32);
+  const cleanUsername = toAlnumUsername(username);
   const roundedPayout = Math.round(payoutAmount);
   const roundedEggs = Math.round(eggsSold);
+  const detailPrefix = cleanBankName ? `${cleanBankName} · ` : '';
 
   const batch = writeBatch(db);
   batch.update(doc(db, 'farms', uid), compactFarmDoc(uid, updatedFarm));
@@ -732,6 +762,9 @@ export async function submitMarketEggSale(
     amountCoins: roundedPayout,
     accountHolder: cleanHolder,
     accountMasked: masked,
+    bankHolderName: cleanBankHolder,
+    bankName: cleanBankName,
+    bankAccountNo: cleanBankAcc,
     status: 'Pending Withdrawal',
     timestampMs: now,
     createdAt: serverTimestamp(),
@@ -742,7 +775,7 @@ export async function submitMarketEggSale(
     ownerUid: uid,
     type: 'sell',
     title: `Sold to ${storeName}`.slice(0, 80),
-    detail: `${roundedEggs} eggs × Rs. ${pricePerEgg}.00 · ${cleanHolder} (${masked})`.slice(0, 200),
+    detail: `${roundedEggs} eggs × Rs. ${pricePerEgg}.00 · ${detailPrefix}${cleanHolder} (${masked})`.slice(0, 200),
     amountCoins: roundedPayout,
     eggs: -roundedEggs,
     method,

@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import {
   AppSettings,
+  BankTransferDetails,
   CartItem,
   DepositRequestRecord,
   FARMI_HEN_PLAN,
@@ -35,9 +36,9 @@ import {
   TeamSummary,
   WithdrawRequestRecord,
   buildReferralUrl,
-  formatEggCountdown,
+  computeDueEggsFromCycle,
+  formatCycleCountdown,
   getActiveReferralOrigin,
-  getEffectiveEggYield,
   getTotalHens,
 } from '../utils/farmLogic';
 import { copyTextWithFallback } from '../utils/storage';
@@ -81,6 +82,7 @@ interface DashboardViewProps {
     payoutMethod: MarketPayoutMethod,
     accountHolder: string,
     accountNumber: string,
+    bankDetails?: BankTransferDetails,
   ) => Promise<{ ok: boolean; error?: string; payout?: number; sold?: number; storeName?: string }>;
   onDeposit: (
     amount: number,
@@ -93,6 +95,7 @@ interface DashboardViewProps {
     method: PaymentMethod,
     accountHolder: string,
     accountNumber: string,
+    bankDetails?: BankTransferDetails,
   ) => Promise<{ ok: boolean; error?: string }>;
   onRemoveSavedAccount: (usernameKey: string) => void;
   onLogout: () => void;
@@ -170,18 +173,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenWhatsAppChannel,
   externalSupportModal,
   onClearExternalSupportModal,
+  appSettings,
 }) => {
   const [activeTab, setActiveTab] = useState<DashboardTab>('overview');
   const [walletSubTab, setWalletSubTab] = useState<WalletSubTab>('withdraw');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [copiedRef, setCopiedRef] = useState(false);
   const [supportModal, setSupportModal] = useState<SupportModalType>(null);
-  const [countdown, setCountdown] = useState<string>(() => formatEggCountdown());
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [planDetailsOpen, setPlanDetailsOpen] = useState(false);
 
   const totalHens = getTotalHens(farm);
-  const nextYield = getEffectiveEggYield(farm);
-  const readyEggs = totalHens > 0 ? (farm.pendingEggs > 0 ? farm.pendingEggs : nextYield) : 0;
+  const dailyEggsPerHen = appSettings?.dailyEggsPerHen ?? FARMI_HEN_PLAN.dailyEggs;
+  const { dueEggs: readyEggs, nextDropMs } = computeDueEggsFromCycle(farm, dailyEggsPerHen, nowMs);
+  const countdown = totalHens > 0 ? formatCycleCountdown(nextDropMs) : '00:00:00';
   const inviteUrl = buildReferralUrl(
     user.referralCode || user.username,
     getActiveReferralOrigin(),
@@ -197,7 +202,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const eggSellTotal = farm.transactions
     .filter((t) => t.type === 'sell')
     .reduce((sum, t) => sum + Math.max(0, t.amountCoins), 0);
-  const referEggs = teamSummary.level1 * FARMI_HEN_PLAN.referEggs;
+  const referEggs = farm.referralEggsEarned || 0;
   const totalProfitEggs = farm.totalEggsCollected;
 
   useEffect(() => {
@@ -209,7 +214,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   useEffect(() => {
     if (totalHens === 0) return;
-    const id = window.setInterval(() => setCountdown(formatEggCountdown()), 1000);
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, [totalHens]);
 
@@ -283,54 +288,54 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="space-y-3 md:space-y-4">
             {/* 1 & 2. Welcome Back + Egg Balance Banner (side-by-side on md+) */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <section className="farm-card-cream rounded-[20px] p-3 flex items-center gap-3">
-              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full gold-frame p-[3px] shrink-0 overflow-hidden">
+            <section className="farm-card-cream rounded-[22px] p-3.5 sm:p-4 flex items-center gap-3.5">
+              <div className="w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-full gold-frame p-[3px] shrink-0 overflow-hidden">
                 <div className="w-full h-full rounded-full surface-teal flex items-center justify-center text-[#ffe68a]">
-                  <User className="w-8 h-8 sm:w-9 sm:h-9" strokeWidth={2.2} />
+                  <User className="w-9 h-9" strokeWidth={2.2} />
                 </div>
               </div>
-              <span className="h-12 sm:h-14 w-[2px] bg-[#e3b74c] rounded-full shrink-0" aria-hidden="true" />
+              <span className="h-14 w-[2px] bg-[#e3b74c] rounded-full shrink-0" aria-hidden="true" />
               <div className="flex-1 min-w-0">
-                <p className="font-display font-extrabold text-sm text-[#004f4a] leading-tight">
+                <p className="font-display font-extrabold text-[15px] sm:text-base text-[#004f4a] leading-tight">
                   Welcome Back
                 </p>
-                <div className="mt-1 inline-block max-w-full rounded-full surface-teal border border-[#f2c33d] px-3.5 py-1">
-                  <p className="font-display font-black text-base text-white truncate">
+                <div className="mt-1 inline-block max-w-full rounded-full surface-teal border border-[#f2c33d] px-4 py-1 shadow-xs">
+                  <p className="font-display font-black text-base sm:text-lg text-white truncate">
                     {user.username}
                   </p>
                 </div>
-                <p className="text-[11px] font-semibold text-[#6c4820] mt-1 truncate">
+                <p className="text-xs font-semibold text-[#6c4820] mt-1 truncate">
                   Referred by: {user.referredByCode || 'Direct Member'}
                 </p>
               </div>
             </section>
 
             {/* 2. Egg Balance Banner */}
-            <section className="farm-card-teal rounded-[22px] px-4 py-3 flex items-center justify-between gap-3">
+            <section className="farm-card-teal rounded-[22px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3">
               <div className="flex-1 min-w-0 text-center">
-                <p className="font-display font-extrabold text-sm text-white">Egg Balance</p>
-                <div className="mt-1.5 rounded-full bg-[#004c47] border-2 border-[#f2c33d] px-3 sm:px-4 py-1.5 shadow-inner">
-                  <p className="font-display font-black text-xl sm:text-2xl text-white tabular-nums leading-none whitespace-nowrap">
-                    {farm.eggBasket} Eggs
+                <p className="font-display font-extrabold text-[15px] sm:text-base text-white">Egg Balance</p>
+                <div className="mt-1.5 rounded-full bg-[#004c47] border-2 border-[#f2c33d] px-4 py-2 shadow-inner">
+                  <p className="font-display font-black text-2xl sm:text-[1.75rem] text-white tabular-nums leading-none whitespace-nowrap">
+                    {farm.eggBasket} {farm.eggBasket === 1 ? 'Egg' : 'Eggs'}
                   </p>
                 </div>
               </div>
-              <span className="h-14 sm:h-16 w-[1.5px] bg-[#f2c33d]/80 shrink-0" aria-hidden="true" />
-              <EggNestIcon className="w-20 h-14 sm:w-24 sm:h-[70px] shrink-0 drop-shadow" />
+              <span className="h-16 w-[1.5px] bg-[#f2c33d]/80 shrink-0" aria-hidden="true" />
+              <EggNestIcon className="w-20 h-16 sm:w-24 sm:h-[74px] shrink-0 drop-shadow" />
             </section>
             </div>
 
             {/* 3. Big Side-by-Side Buy Hen / Sell Eggs Buttons */}
-            <div className="grid grid-cols-2 gap-2.5 md:gap-3">
+            <div className="grid grid-cols-2 gap-2.5 md:gap-3.5">
               <button
                 type="button"
                 onClick={() => selectTab('buy')}
-                className="rounded-[18px] surface-lime border-2 border-[#f2c33d] px-2.5 sm:px-3 py-3 flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer min-h-[58px] active:scale-[0.98]"
+                className="rounded-[20px] surface-lime border-2 border-[#f2c33d] px-3 py-3.5 flex items-center justify-center gap-2 cursor-pointer min-h-[62px] active:scale-[0.98] transition-transform shadow-sm"
               >
-                <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-white/90 border border-[#72c400] flex items-center justify-center shrink-0">
-                  <ShoppingCart className="w-4 h-4 sm:w-5 sm:h-5 text-[#005953]" strokeWidth={2.5} />
+                <span className="w-9 h-9 rounded-xl bg-white/95 border border-[#72c400] flex items-center justify-center shrink-0">
+                  <ShoppingCart className="w-5 h-5 text-[#005953]" strokeWidth={2.5} />
                 </span>
-                <span className="font-display font-black text-base sm:text-lg text-white drop-shadow-[0_1.5px_2px_rgba(18,58,0,0.45)] whitespace-nowrap">
+                <span className="font-display font-black text-[1.08rem] sm:text-xl text-white drop-shadow-[0_1.5px_2px_rgba(18,58,0,0.45)] whitespace-nowrap">
                   Buy Hen
                 </span>
               </button>
@@ -338,10 +343,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => selectTab('sell')}
-                className="rounded-[18px] surface-amber border-2 border-[#f2c33d] px-2.5 sm:px-3 py-3 flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer min-h-[58px] active:scale-[0.98]"
+                className="rounded-[20px] surface-amber border-2 border-[#f2c33d] px-3 py-3.5 flex items-center justify-center gap-2 cursor-pointer min-h-[62px] active:scale-[0.98] transition-transform shadow-sm"
               >
-                <EggCrestIcon className="w-8 h-8 sm:w-9 sm:h-9 shrink-0 drop-shadow" />
-                <span className="font-display font-black text-base sm:text-lg text-white drop-shadow-[0_1.5px_2px_rgba(92,38,0,0.45)] whitespace-nowrap">
+                <EggCrestIcon className="w-9 h-9 shrink-0 drop-shadow" />
+                <span className="font-display font-black text-[1.08rem] sm:text-xl text-white drop-shadow-[0_1.5px_2px_rgba(92,38,0,0.45)] whitespace-nowrap">
                   Sell Eggs
                 </span>
               </button>
@@ -350,35 +355,35 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {/* 4 & 5. Referral Link + My Farm Live Card (side-by-side on md+) */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {/* 4. Referral Link Card */}
-            <section className="farm-card-teal rounded-[18px] p-2.5 sm:p-3 flex flex-col justify-center space-y-1.5">
-              <p className="text-[11px] font-display font-extrabold text-white ml-1">
+            <section className="farm-card-teal rounded-[20px] p-3 sm:p-3.5 flex flex-col justify-center space-y-2">
+              <p className="text-xs font-display font-extrabold text-white ml-1 tracking-wide">
                 Referral Link
               </p>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-2">
                 <input
                   type="text"
                   readOnly
                   aria-label="Your referral link"
                   value={inviteUrl}
-                  className="flex-1 min-w-0 rounded-xl bg-[#fffaf0] border border-[#f2c33d] px-3 py-2 text-[11px] font-bold text-[#004f4a] outline-none"
+                  className="flex-1 min-w-0 rounded-xl bg-[#fffaf0] border border-[#f2c33d] px-3 py-2.5 text-xs font-bold text-[#004f4a] outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => void handleCopyRef()}
                   aria-label="Copy referral link"
-                  className="w-10 h-9 rounded-xl surface-lime border border-[#f2c33d] text-[#0f3800] flex items-center justify-center shrink-0 cursor-pointer"
+                  className="w-11 h-10 rounded-xl surface-lime border border-[#f2c33d] text-[#0f3800] flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-transform"
                 >
-                  {copiedRef ? <Check className="w-4 h-4" strokeWidth={2.8} /> : <Copy className="w-4 h-4" strokeWidth={2.5} />}
+                  {copiedRef ? <Check className="w-5 h-5" strokeWidth={2.8} /> : <Copy className="w-5 h-5" strokeWidth={2.5} />}
                 </button>
               </div>
             </section>
 
-            {/* 5. My Farm Live Card */}
-            <section className="farm-card-teal rounded-[22px] p-3 flex items-center gap-3">
+            {/* 5. My Farm Live Card (24h Egg Drop Countdown matching reference screenshot) */}
+            <section className="farm-card-teal rounded-[22px] p-3.5 flex items-center gap-3">
               <button
                 type="button"
                 onClick={() => selectTab('farm')}
-                className="w-24 h-20 rounded-2xl border-2 border-[#f2c33d] overflow-hidden shrink-0 cursor-pointer bg-[#f59e0b]"
+                className="w-[92px] h-[84px] sm:w-24 sm:h-[88px] rounded-2xl border-2 border-[#f2c33d] overflow-hidden shrink-0 cursor-pointer bg-[#f59e0b]"
                 aria-label="Open My Farm"
               >
                 <img
@@ -388,30 +393,35 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   referrerPolicy="no-referrer"
                 />
               </button>
-              <span className="h-16 w-[1.5px] bg-[#f2c33d]/80 shrink-0" aria-hidden="true" />
+              <span className="h-[72px] w-[1.5px] bg-[#f2c33d]/80 shrink-0" aria-hidden="true" />
               <div className="flex-1 min-w-0 space-y-1.5">
                 <button
                   type="button"
                   onClick={() => selectTab('farm')}
                   className="text-left cursor-pointer bg-transparent border-0 p-0"
                 >
-                  <h2 className="font-display font-black text-xl text-white leading-none">
+                  <h2 className="font-display font-black text-[1.35rem] text-white leading-none">
                     My Farm
                   </h2>
-                  <p className="text-[11px] font-semibold text-[#c9f5ef] mt-0.5">
-                    {totalHens > 0 ? `${totalHens} active ${totalHens === 1 ? 'hen' : 'hens'}` : 'No active hens'}
+                  <p className="text-xs font-bold text-[#d4faf4] mt-1">
+                    {totalHens > 0
+                      ? `Next Egg Drop · ${totalHens * dailyEggsPerHen}/24h`
+                      : 'Buy a hen to start 24h egg cycle'}
                   </p>
                 </button>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="rounded-xl bg-[#fff3d2] border border-[#e3b74c] px-2.5 py-1 font-display font-black text-sm text-[#0f3834] tabular-nums">
-                    {totalHens > 0 ? countdown : '--:--:--'}
+                  <span
+                    className="rounded-xl bg-[#fff4d6] border-2 border-[#e3b74c] px-3 py-1 font-display font-black text-lg sm:text-xl text-[#0b3330] tabular-nums tracking-tight leading-tight shadow-inner"
+                    aria-label="Next egg drop countdown"
+                  >
+                    {totalHens > 0 ? countdown : '00:00:00'}
                   </span>
                   <button
                     type="button"
                     onClick={() => (readyEggs > 0 ? onCollectEggs() : selectTab('farm'))}
-                    className="rounded-full surface-lime border border-[#f2c33d] px-3 py-1 font-display font-black text-xs text-[#0f3800] cursor-pointer tabular-nums whitespace-nowrap"
+                    className="rounded-full surface-lime border-2 border-[#f2c33d] px-3.5 py-1.5 font-display font-black text-xs sm:text-[13px] text-[#0f3800] cursor-pointer tabular-nums whitespace-nowrap shadow-xs active:scale-95 transition-transform"
                   >
-                    {readyEggs} Eggs Due
+                    {readyEggs} {readyEggs === 1 ? 'Egg' : 'Eggs'} Due
                   </button>
                 </div>
               </div>
@@ -440,10 +450,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       key={tile.label}
                       type="button"
                       onClick={tile.onClick}
-                      className="farm-card-cream rounded-[18px] py-3 px-1.5 sm:px-2 flex flex-col items-center justify-center gap-1 cursor-pointer active:scale-95 transition-transform min-h-[74px]"
+                      className="farm-card-cream rounded-[18px] py-3.5 px-2 flex flex-col items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-transform min-h-[82px]"
                     >
-                      <Icon className={`w-6 h-6 sm:w-7 sm:h-7 ${tile.tone}`} strokeWidth={2.2} />
-                      <span className="font-display font-extrabold text-[10px] min-[380px]:text-[11px] sm:text-xs text-[#004f4a] whitespace-nowrap">
+                      <Icon className={`w-7 h-7 ${tile.tone}`} strokeWidth={2.2} />
+                      <span className="font-display font-extrabold text-xs text-[#004f4a] whitespace-nowrap">
                         {tile.label}
                       </span>
                     </button>
@@ -567,6 +577,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             farm={farm}
             cart={cart}
             henOrders={henOrders}
+            appSettings={appSettings}
             onSubmitDirectOrder={onSubmitDirectOrder}
             onOpenHistory={() => selectTab('history')}
           />
@@ -606,21 +617,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
 
             {/* Next Egg Collection Banner */}
-            <div className="farm-card-teal rounded-[24px] p-4 flex items-center gap-3">
-              <GoldenHourglassIcon className="w-14 h-16 sm:w-16 sm:h-20 shrink-0" />
-              <div className="flex-1 min-w-0 text-center space-y-1.5">
-                <p className="text-xs font-bold text-[#d5f5ef]">Next Egg Collection</p>
-                <p className="font-display font-black text-xl sm:text-2xl text-white tabular-nums leading-tight">
-                  {totalHens > 0 ? countdown : 'No active hens'}
+            <div className="farm-card-teal rounded-[24px] p-4 flex items-center gap-3.5">
+              <GoldenHourglassIcon className="w-16 h-[72px] sm:w-18 sm:h-20 shrink-0" />
+              <div className="flex-1 min-w-0 text-center space-y-2">
+                <p className="text-sm font-bold text-[#d5f5ef]">Next Egg Collection</p>
+                <p className="inline-block rounded-xl bg-[#fff4d6] border-2 border-[#e3b74c] px-4 py-1 font-display font-black text-2xl sm:text-[1.7rem] text-[#0b3330] tabular-nums leading-tight shadow-inner">
+                  {totalHens > 0 ? countdown : '00:00:00'}
                 </p>
-                <button
-                  type="button"
-                  disabled={readyEggs === 0}
-                  onClick={onCollectEggs}
-                  className="rounded-full surface-lime border border-[#f2c33d] px-4 py-1 font-display font-black text-xs text-[#0f3800] tabular-nums cursor-pointer disabled:opacity-90 disabled:cursor-default"
-                >
-                  +{readyEggs} Eggs Due
-                </button>
+                <div>
+                  <button
+                    type="button"
+                    disabled={readyEggs === 0}
+                    onClick={onCollectEggs}
+                    className="rounded-full surface-lime border-2 border-[#f2c33d] px-5 py-1.5 font-display font-black text-sm text-[#0f3800] tabular-nums cursor-pointer disabled:opacity-90 disabled:cursor-default shadow-xs"
+                  >
+                    +{readyEggs} {readyEggs === 1 ? 'Egg' : 'Eggs'} Due
+                  </button>
+                </div>
               </div>
             </div>
             </div>
@@ -700,10 +713,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <span>Plan Term: <strong>{FARMI_HEN_PLAN.durationDays} Days</strong></span>
                         <button
                           type="button"
+                          disabled={readyEggs === 0}
                           onClick={onCollectEggs}
-                          className="col-span-2 mt-1 rounded-full surface-teal border border-[#f2c33d] py-1.5 font-display font-extrabold text-white cursor-pointer"
+                          className="col-span-2 mt-1 rounded-full surface-teal border border-[#f2c33d] py-1.5 font-display font-extrabold text-white cursor-pointer disabled:opacity-60 disabled:cursor-default"
                         >
-                          Collect Ready Eggs (+{readyEggs})
+                          {readyEggs > 0
+                            ? `Collect Ready Eggs (+${readyEggs})`
+                            : `0 Eggs Due (${countdown})`}
                         </button>
                       </div>
                     )}
@@ -729,6 +745,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         {activeTab === 'sell' && (
           <SellStoresSection
             farm={farm}
+            dailyEggsPerHen={dailyEggsPerHen}
             onCollectEggs={onCollectEggs}
             onSubmitMarketEggSale={onSubmitMarketEggSale}
             onGoBuyHens={() => selectTab('buy')}
@@ -785,7 +802,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         )}
       </div>
 
-      {/* SLIDE-OUT HAMBURGER MENU DRAWER */}
+      {/* SLIDE-OUT HAMBURGER MENU DRAWER — Exact 7 options matching reference */}
       {drawerOpen && (
         <div
           className="fixed inset-0 z-[65] bg-[#162d29]/60 backdrop-blur-xs flex"
@@ -795,70 +812,114 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           onClick={() => setDrawerOpen(false)}
         >
           <aside
-            className="w-[290px] max-w-[82vw] h-full bg-[#fff8e6] border-r-4 border-[#f2c33d] p-4 flex flex-col justify-between overflow-y-auto shadow-2xl"
+            className="w-[310px] max-w-[86vw] h-full bg-[#fff5db] border-r-4 border-[#e5b32e] rounded-r-[28px] p-3.5 sm:p-4 flex flex-col shadow-2xl overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="space-y-4">
-              <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#e5c286]">
-                <BrandMark compact showEggCrest={false} onClick={() => selectTab('overview')} />
-                <button
-                  type="button"
-                  onClick={() => setDrawerOpen(false)}
-                  aria-label="Close menu"
-                  className="w-9 h-9 rounded-full surface-teal text-white flex items-center justify-center cursor-pointer"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              <div className="farm-card-teal rounded-2xl p-3 text-white">
-                <p className="text-[11px] text-[#c2f2ed]">Logged in as</p>
-                <p className="font-display font-black text-base truncate">{user.username}</p>
-                <p className="text-[11px] text-[#ffe078] tabular-nums mt-0.5">
-                  Eggs: {farm.eggBasket} · Withdrawable: Rs. {farm.withdrawableCoins || 0}
-                </p>
-              </div>
-
-              <nav className="space-y-1">
-                {[
-                  { label: 'Home Dashboard', icon: Home, onClick: () => selectTab('overview') },
-                  { label: 'Buy Hen (EasyPaisa)', icon: ShoppingCart, onClick: () => selectTab('buy') },
-                  { label: 'My Farm', icon: FarmBarnIcon, onClick: () => selectTab('farm') },
-                  { label: 'Sell Eggs Market', icon: EggCrestIcon, onClick: () => selectTab('sell') },
-                  { label: 'Withdraw Earnings', icon: Wallet, onClick: () => openWallet('withdraw') },
-                  { label: 'Transaction History', icon: History, onClick: () => selectTab('history') },
-                  { label: 'My Team & Referral', icon: Users, onClick: () => selectTab('team') },
-                  { label: 'CEO Admin WhatsApp', icon: Award, onClick: () => { setDrawerOpen(false); setSupportModal('ceo'); } },
-                  { label: 'Join WhatsApp Channel', icon: Megaphone, onClick: () => { setDrawerOpen(false); onOpenWhatsAppChannel(); } },
-                  { label: 'Account Settings', icon: User, onClick: () => selectTab('account') },
-                ].map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <button
-                      key={item.label}
-                      type="button"
-                      onClick={item.onClick}
-                      className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left text-sm font-display font-bold text-[#004f4a] hover:bg-[#ffefc9] cursor-pointer"
-                    >
-                      <Icon className="w-5 h-5 text-[#00746d] shrink-0" />
-                      <span className="truncate">{item.label}</span>
-                    </button>
-                  );
-                })}
-              </nav>
+            {/* Header Bar with Logo + Circular Teal/Gold Close Button */}
+            <div className="flex items-center justify-between gap-2.5 pb-3.5 mb-2 border-b-2 border-[#e8c574]">
+              <button
+                type="button"
+                onClick={() => selectTab('overview')}
+                className="flex-1 min-w-0 rounded-2xl bg-[#fffdf7] border-2 border-[#e3b74c] px-3 py-1.5 flex items-center justify-center shadow-xs cursor-pointer"
+                aria-label="Rich Poultry Farm Home"
+              >
+                <BrandMark compact showEggCrest={false} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(false)}
+                aria-label="Close menu"
+                className="w-11 h-11 rounded-full surface-teal border-2 border-[#f2c33d] text-white flex items-center justify-center shrink-0 cursor-pointer shadow-sm active:scale-95 transition-transform"
+              >
+                <X className="w-6 h-6" strokeWidth={2.8} />
+              </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setDrawerOpen(false);
-                onLogout();
-              }}
-              className="mt-4 w-full rounded-full surface-amber border-2 border-[#f2c33d] py-2.5 font-display font-extrabold text-sm text-[#4d2100] flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <LogOut className="w-4 h-4" />
-              Logout
-            </button>
+            {/* Exact 7 Reference Menu Buttons */}
+            <nav className="space-y-2.5 pt-1" aria-label="Sidebar navigation">
+              {[
+                {
+                  id: 'overview',
+                  label: 'Home',
+                  active: activeTab === 'overview',
+                  badgeClass: 'bg-gradient-to-b from-[#9ce800] to-[#3c9600]',
+                  icon: <Home className="w-5 h-5 text-white" strokeWidth={2.6} />,
+                  onClick: () => selectTab('overview'),
+                },
+                {
+                  id: 'buy',
+                  label: 'Buy Hen',
+                  active: activeTab === 'buy',
+                  badgeClass: 'bg-gradient-to-b from-[#f7d046] to-[#d98c00]',
+                  icon: <ShoppingCart className="w-5 h-5 text-[#004f4a]" strokeWidth={2.6} />,
+                  onClick: () => selectTab('buy'),
+                },
+                {
+                  id: 'farm',
+                  label: 'My Farm',
+                  active: activeTab === 'farm',
+                  badgeClass: 'bg-gradient-to-b from-[#ef4444] to-[#b91c1c]',
+                  icon: <FarmBarnIcon className="w-6 h-6" />,
+                  onClick: () => selectTab('farm'),
+                },
+                {
+                  id: 'sell',
+                  label: 'Sell Eggs',
+                  active: activeTab === 'sell',
+                  badgeClass: 'bg-gradient-to-b from-[#f59e0b] to-[#b45309]',
+                  icon: <EggCrestIcon className="w-6 h-6" />,
+                  onClick: () => selectTab('sell'),
+                },
+                {
+                  id: 'team',
+                  label: 'My Team',
+                  active: activeTab === 'team',
+                  badgeClass: 'bg-gradient-to-b from-[#fbbf24] to-[#c27803]',
+                  icon: <Users className="w-5 h-5 text-[#004440]" strokeWidth={2.5} />,
+                  onClick: () => selectTab('team'),
+                },
+                {
+                  id: 'history',
+                  label: 'Transaction History',
+                  active: activeTab === 'history',
+                  badgeClass: 'bg-gradient-to-b from-[#10b981] to-[#047857]',
+                  icon: <History className="w-5 h-5 text-white" strokeWidth={2.6} />,
+                  onClick: () => selectTab('history'),
+                },
+                {
+                  id: 'logout',
+                  label: 'Logout',
+                  active: false,
+                  badgeClass: 'surface-teal',
+                  icon: <LogOut className="w-5 h-5 text-[#ffe078]" strokeWidth={2.6} />,
+                  onClick: () => {
+                    setDrawerOpen(false);
+                    onLogout();
+                  },
+                },
+              ].map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={item.onClick}
+                  className={`w-full rounded-[18px] px-3 py-2.5 flex items-center gap-3.5 text-left border-2 cursor-pointer transition-transform active:scale-[0.98] shadow-xs min-h-[58px] ${
+                    item.active
+                      ? 'surface-lime border-[#d8b400] text-[#0f3800]'
+                      : 'bg-gradient-to-b from-[#fffdf7] to-[#fff0cc] border-[#e3b74c] text-[#004f4a] hover:brightness-[0.98]'
+                  }`}
+                >
+                  <span
+                    className={`w-10 h-10 rounded-full border-2 border-[#f2c33d] flex items-center justify-center shrink-0 shadow-sm ${item.badgeClass}`}
+                    aria-hidden="true"
+                  >
+                    {item.icon}
+                  </span>
+                  <span className="font-display font-extrabold text-[1.05rem] sm:text-[1.1rem] tracking-tight truncate">
+                    {item.label}
+                  </span>
+                </button>
+              ))}
+            </nav>
           </aside>
         </div>
       )}

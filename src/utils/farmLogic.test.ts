@@ -8,6 +8,7 @@ import {
   buyHen,
   claimDailyBonus,
   collectEggs,
+  computeDueEggsFromCycle,
   computeLocalDigest,
   CONTACT_PLACEHOLDERS,
   createInitialFarmState,
@@ -19,12 +20,16 @@ import {
   FARMI_HEN_PLAN,
   FEED_COST_COINS,
   feedFlock,
+  formatCycleCountdown,
   formatEggCountdown,
   generateReferralCode,
   getBaseEggYield,
   getCartTotals,
   getEffectiveEggYield,
   getTotalHens,
+  normalizeWhatsappDigits,
+  ONE_DAY_MS,
+  PAKISTAN_TOP_BANKS,
   refreshCoopWater,
   removeFromCart,
   requestDemoWithdraw,
@@ -37,11 +42,14 @@ import {
   SITE_NAME,
   SITE_URL,
   STARTER_COINS,
+  toAlnumUsername,
   updateCartItemQty,
+  validateFullName,
   validatePassword,
   validateUsername,
   validateWhatsApp,
   WHATSAPP_CHANNEL_URL,
+  whatsappToAuthEmail,
 } from './farmLogic';
 
 test('validateUsername rejects spaces/symbols and accepts alphanumeric', () => {
@@ -89,10 +97,10 @@ test('createInitialFarmState starts with zero hens, eggs, coins, and withdrawabl
   assert.equal(initial.transactions[0].amountCoins, 0);
 });
 
-test('buyHen supports quantity, deducts coins, and records transaction', () => {
+test('buyHen credits 1 starter egg per hen immediately and records transaction', () => {
   const seeded = {
     ...createInitialFarmState(1000),
-    coins: 350,
+    coins: 1200,
     ownedHens: {
       'classic-white': 1,
       'golden-layer': 0,
@@ -100,40 +108,79 @@ test('buyHen supports quantity, deducts coins, and records transaction', () => {
       'alpha-royal': 0,
     },
   };
-  const tooExpensive = buyHen(seeded, 'alpha-royal', 1, 2000);
+  const tooExpensive = buyHen({ ...seeded, coins: 350 }, 'alpha-royal', 1, 2000);
   assert.equal(tooExpensive.ok, false);
   assert.equal(tooExpensive.state.coins, 350);
 
   const boughtTwo = buyHen(seeded, 'classic-white', 2, 2000);
   assert.equal(boughtTwo.ok, true);
-  assert.equal(boughtTwo.state.coins, 150);
+  assert.equal(boughtTwo.state.coins, 1000);
   assert.equal(getTotalHens(boughtTwo.state), 3);
-  assert.equal(getBaseEggYield(boughtTwo.state), 6);
+  assert.equal(boughtTwo.state.eggBasket, 2);
+  assert.equal(boughtTwo.state.totalEggsCollected, 2);
+  assert.equal(boughtTwo.state.lastCollectedAt, 2000);
   assert.equal(boughtTwo.state.transactions[0].type, 'buy');
+  assert.equal(boughtTwo.state.transactions[0].eggs, 2);
+
+  const boughtTen = buyHen(boughtTwo.state, 'classic-white', 10, 3000);
+  assert.equal(boughtTen.ok, true);
+  assert.equal(boughtTen.state.eggBasket, 12);
+  assert.equal(boughtTen.state.totalEggsCollected, 12);
 });
 
-test('collectEggs and partial/full sellEggs update basket, coins, and earned total', () => {
+test('collectEggs enforces strict 24h cycle (0 eggs due otherwise) and partial/full sellEggs work', () => {
   const emptyInitial = createInitialFarmState(1000);
   assert.equal(collectEggs(emptyInitial, 2000).ok, false);
+  const emptyDue = computeDueEggsFromCycle(emptyInitial, 1, 2000);
+  assert.equal(emptyDue.dueEggs, 0);
+  assert.equal(emptyDue.nextDropMs, 0);
 
-  const seeded = {
+  const activeRecent = {
     ...emptyInitial,
     coins: 350,
     eggBasket: 4,
-    pendingEggs: 2,
+    pendingEggs: 0,
+    lastCollectedAt: 1000,
     ownedHens: {
-      'classic-white': 1,
+      'classic-white': 3,
       'golden-layer': 0,
       'brahma-queen': 0,
       'alpha-royal': 0,
     },
   };
-  const collected = collectEggs(seeded, 2000);
-  assert.equal(collected.ok, true);
-  assert.equal(collected.collected, 2);
-  assert.equal(collected.state.eggBasket, 6);
+  // Before 24h has passed -> 0 eggs due, 12h left to next drop
+  const early = computeDueEggsFromCycle(activeRecent, 1, 1000 + ONE_DAY_MS / 2);
+  assert.equal(early.dueEggs, 0);
+  assert.equal(early.nextDropMs, ONE_DAY_MS / 2);
+  assert.equal(collectEggs(activeRecent, 1000 + ONE_DAY_MS / 2, 1).ok, false);
+  assert.equal(formatCycleCountdown(early.remainingMs), '12:00:00');
+  assert.equal(formatCycleCountdown(early.nextDropMs), '12:00:00');
 
-  const partialSell = sellEggs(collected.state, 2, 3000);
+  // After full 24h cycle -> 3 hens * 1 egg = 3 eggs due, countdown restarts at 24:00:00
+  const due = computeDueEggsFromCycle(activeRecent, 1, 1000 + ONE_DAY_MS);
+  assert.equal(due.dueEggs, 3);
+  assert.equal(due.nextDropMs, ONE_DAY_MS);
+  assert.equal(formatCycleCountdown(due.nextDropMs), '24:00:00');
+
+  // At 25h elapsed -> 3 eggs still due, countdown ticks continuously at 23:00:00
+  const dueLater = computeDueEggsFromCycle(activeRecent, 1, 1000 + ONE_DAY_MS + 3600 * 1000);
+  assert.equal(dueLater.dueEggs, 3);
+  assert.equal(dueLater.nextDropMs, 23 * 3600 * 1000);
+  assert.equal(formatCycleCountdown(dueLater.nextDropMs), '23:00:00');
+
+  const collected = collectEggs(activeRecent, 1000 + ONE_DAY_MS, 1);
+  assert.equal(collected.ok, true);
+  assert.equal(collected.collected, 3);
+  assert.equal(collected.state.eggBasket, 7);
+
+  // Manual pendingEggs override is immediately collectable
+  const manualPending = { ...collected.state, pendingEggs: 2, eggBasket: 4 };
+  const collectedPending = collectEggs(manualPending, 1000 + ONE_DAY_MS + 5000, 1);
+  assert.equal(collectedPending.ok, true);
+  assert.equal(collectedPending.collected, 2);
+  assert.equal(collectedPending.state.eggBasket, 6);
+
+  const partialSell = sellEggs(collectedPending.state, 2, 3000);
   assert.equal(partialSell.ok, true);
   assert.equal(partialSell.sold, 2);
   assert.equal(partialSell.earned, 2 * EGG_VALUE_COINS);
@@ -345,4 +392,85 @@ test('sellEggsAndWithdrawMarket sells single egg to EhTraders and validates inpu
   assert.equal(sold.state.transactions[0].type, 'sell');
   assert.equal(sold.state.transactions[0].status, 'Pending Withdrawal');
   assert.match(sold.state.transactions[0].detail, /••••6789/);
+});
+
+test('Bank Transfer requires Bankholder Name, Bank Name, and Bank Account No.', () => {
+  const withEgg = { ...createInitialFarmState(1000), eggBasket: 2, withdrawableCoins: 300 };
+
+  // Missing bank name
+  assert.equal(
+    sellEggsAndWithdrawMarket(withEgg, 'ehtraders', 1, 'Bank Transfer', 'Ali Khan', '0102030405', 2000, {
+      bankHolderName: 'Ali Khan',
+      bankName: '',
+      bankAccountNo: '0102030405',
+    }).ok,
+    false,
+  );
+
+  const bankSold = sellEggsAndWithdrawMarket(
+    withEgg,
+    'ehtraders',
+    1,
+    'Bank Transfer',
+    'Ali Khan',
+    '0102030405',
+    2000,
+    {
+      bankHolderName: 'Ali Khan',
+      bankName: 'Meezan Bank',
+      bankAccountNo: '0102030405',
+    },
+  );
+  assert.equal(bankSold.ok, true);
+  assert.match(bankSold.state.transactions[0].detail, /Meezan Bank/);
+
+  assert.equal(
+    requestPendingWithdrawal(withEgg, 200, 'Bank Transfer', 'Ali Khan', '0102030405', 3000, {
+      bankHolderName: 'Ali Khan',
+      bankName: '',
+      bankAccountNo: '0102030405',
+    }).ok,
+    false,
+  );
+  const bankWd = requestPendingWithdrawal(
+    withEgg,
+    200,
+    'Bank Transfer',
+    'Ali Khan',
+    '0102030405',
+    3000,
+    {
+      bankHolderName: 'Ali Khan',
+      bankName: 'HBL',
+      bankAccountNo: '0102030405',
+    },
+  );
+  assert.equal(bankWd.ok, true);
+  assert.match(bankWd.state.transactions[0].detail, /HBL/);
+});
+
+test('PAKISTAN_TOP_BANKS contains 10 unique reputable Pakistani banks', () => {
+  assert.equal(PAKISTAN_TOP_BANKS.length, 10);
+  assert.equal(new Set(PAKISTAN_TOP_BANKS).size, 10);
+  assert.ok(PAKISTAN_TOP_BANKS.some((b) => b.includes('HBL')));
+  assert.ok(PAKISTAN_TOP_BANKS.some((b) => b.includes('Meezan Bank')));
+  assert.ok(PAKISTAN_TOP_BANKS.some((b) => b.includes('UBL')));
+  assert.ok(PAKISTAN_TOP_BANKS.some((b) => b.includes('NBP')));
+  assert.ok(PAKISTAN_TOP_BANKS.some((b) => b.includes('MCB')));
+});
+
+test('validateFullName, whatsappToAuthEmail, and toAlnumUsername handle spaces and PK formats', () => {
+  assert.equal(validateFullName('  ').valid, false);
+  assert.equal(validateFullName('A').valid, false);
+  assert.equal(validateFullName('Ali@123').valid, false);
+  const full = validateFullName('  Muhammad   Ali  ');
+  assert.equal(full.valid, true);
+  assert.equal(full.normalized, 'Muhammad Ali');
+  assert.equal(toAlnumUsername(full.normalized), 'MuhammadAli');
+
+  assert.equal(normalizeWhatsappDigits('0300-1234567'), '923001234567');
+  assert.equal(normalizeWhatsappDigits('+92 335 8852782'), '923358852782');
+  assert.equal(normalizeWhatsappDigits('3001234567'), '923001234567');
+  assert.equal(whatsappToAuthEmail('0300-1234567'), 'wa923001234567@users.richpoultryfarm.com');
+  assert.equal(whatsappToAuthEmail('+92 300 1234567'), 'wa923001234567@users.richpoultryfarm.com');
 });

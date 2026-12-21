@@ -94,6 +94,12 @@ export interface DepositRequestRecord {
   timestampMs: number;
 }
 
+export interface BankTransferDetails {
+  bankHolderName: string;
+  bankName: string;
+  bankAccountNo: string;
+}
+
 export interface WithdrawRequestRecord {
   id: string;
   ownerUid: string;
@@ -102,6 +108,9 @@ export interface WithdrawRequestRecord {
   amountCoins: number;
   accountHolder: string;
   accountMasked: string;
+  bankHolderName?: string;
+  bankName?: string;
+  bankAccountNo?: string;
   status: 'Pending Withdrawal' | 'Pending Review' | 'Approved' | 'Rejected';
   timestampMs: number;
 }
@@ -126,6 +135,7 @@ export interface FarmState {
   eggBasket: number;
   pendingEggs: number;
   totalEggsCollected: number;
+  referralEggsEarned?: number;
   totalEarnedCoins: number;
   totalWithdrawnCoins: number;
   pendingWithdrawCoins: number;
@@ -140,6 +150,8 @@ export interface FarmState {
   transactions: TransactionEntry[];
 }
 
+export type UserAccountStatus = 'active' | 'suspended' | 'blocked';
+
 export interface FarmUserAccount {
   uid?: string;
   email?: string;
@@ -153,6 +165,8 @@ export interface FarmUserAccount {
   referredByUid?: string;
   lastLoginAt?: number;
   loginCount?: number;
+  accountStatus?: UserAccountStatus;
+  statusNote?: string;
 }
 
 export interface SavedDeviceAccount {
@@ -176,6 +190,9 @@ export interface AppSettings {
   easyPaisaAccountNumber: string;
   ceoWhatsappNumber: string;
   whatsappChannelUrl: string;
+  bankHolderName?: string;
+  bankName?: string;
+  bankAccountNo?: string;
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -186,6 +203,9 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   easyPaisaAccountNumber: '03XX-XXXXXXX',
   ceoWhatsappNumber: '923358852782',
   whatsappChannelUrl: WHATSAPP_CHANNEL_URL,
+  bankHolderName: '',
+  bankName: '',
+  bankAccountNo: '',
 };
 
 export const FARMI_HEN_PLAN = {
@@ -237,10 +257,21 @@ export const CERTIFICATE_SLOTS: CertificateSlot[] = [
   },
 ];
 
+export const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+
 export function formatEggCountdown(now = Date.now()): string {
   const d = new Date(now);
   const next = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1, 0, 0, 0);
   const diffSec = Math.max(0, Math.floor((next - now) / 1000));
+  const hh = String(Math.floor(diffSec / 3600)).padStart(2, '0');
+  const mm = String(Math.floor((diffSec % 3600) / 60)).padStart(2, '0');
+  const ss = String(diffSec % 60).padStart(2, '0');
+  return `${hh}:${mm}:${ss}`;
+}
+
+export function formatCycleCountdown(remainingMs: number): string {
+  if (remainingMs <= 0) return 'Ready!';
+  const diffSec = Math.max(0, Math.ceil(remainingMs / 1000));
   const hh = String(Math.floor(diffSec / 3600)).padStart(2, '0');
   const mm = String(Math.floor((diffSec % 3600) / 60)).padStart(2, '0');
   const ss = String(diffSec % 60).padStart(2, '0');
@@ -261,6 +292,19 @@ export const PAYMENT_METHODS: PaymentMethod[] = [
   'JazzCash',
   'Bank Transfer',
 ];
+
+export const PAKISTAN_TOP_BANKS: readonly string[] = [
+  'Habib Bank Limited (HBL)',
+  'Meezan Bank',
+  'National Bank of Pakistan (NBP)',
+  'United Bank Limited (UBL)',
+  'MCB Bank Limited (MCB)',
+  'Allied Bank Limited (ABL)',
+  'Bank Alfalah',
+  'Faysal Bank',
+  'Askari Bank',
+  'Standard Chartered Bank Pakistan',
+] as const;
 
 export type MarketPayoutMethod = 'EasyPaisa' | 'Bank Transfer' | 'JazzCash';
 
@@ -292,6 +336,7 @@ export function sellEggsAndWithdrawMarket(
   accountHolder: string,
   accountNumber: string,
   now = Date.now(),
+  bankDetails?: BankTransferDetails,
 ): {
   ok: boolean;
   error?: string;
@@ -335,13 +380,31 @@ export function sellEggsAndWithdrawMarket(
       state,
     };
   }
-  const holder = accountHolder.trim();
-  if (holder.length < 2) {
-    return { ok: false, error: 'Please enter the account holder name.', sold: 0, payout: 0, storeName: store.name, state };
-  }
-  const cleanDigits = accountNumber.trim().replace(/[\s\-]/g, '');
-  if (cleanDigits.length < 4) {
-    return { ok: false, error: 'Please enter a valid account number.', sold: 0, payout: 0, storeName: store.name, state };
+  const effectiveHolder =
+    payoutMethod === 'Bank Transfer' ? (bankDetails?.bankHolderName ?? accountHolder).trim() : accountHolder.trim();
+  const effectiveNumber =
+    payoutMethod === 'Bank Transfer' ? (bankDetails?.bankAccountNo ?? accountNumber).trim() : accountNumber.trim();
+  const effectiveBankName =
+    payoutMethod === 'Bank Transfer' ? (bankDetails?.bankName ?? '').trim() : '';
+
+  if (payoutMethod === 'Bank Transfer') {
+    if (effectiveHolder.length < 2) {
+      return { ok: false, error: 'Please enter the bankholder name.', sold: 0, payout: 0, storeName: store.name, state };
+    }
+    if (effectiveBankName.length < 2) {
+      return { ok: false, error: 'Please enter the bank name.', sold: 0, payout: 0, storeName: store.name, state };
+    }
+    if (effectiveNumber.replace(/[\s\-]/g, '').length < 4) {
+      return { ok: false, error: 'Please enter a valid bank account number.', sold: 0, payout: 0, storeName: store.name, state };
+    }
+  } else {
+    if (effectiveHolder.length < 2) {
+      return { ok: false, error: 'Please enter the account holder name.', sold: 0, payout: 0, storeName: store.name, state };
+    }
+    const cleanDigits = effectiveNumber.replace(/[\s\-]/g, '');
+    if (cleanDigits.length < 4) {
+      return { ok: false, error: 'Please enter a valid account number.', sold: 0, payout: 0, storeName: store.name, state };
+    }
   }
   const payout = qty * store.pricePerEgg;
   const mappedMethod: PaymentMethod =
@@ -350,7 +413,8 @@ export function sellEggsAndWithdrawMarket(
       : payoutMethod === 'JazzCash'
         ? 'JazzCash'
         : 'Bank Transfer';
-  const masked = maskAccountReference(accountNumber);
+  const masked = maskAccountReference(effectiveNumber);
+  const bankLabel = effectiveBankName ? `${effectiveBankName} · ` : '';
   const next: FarmState = {
     ...state,
     eggBasket: state.eggBasket - qty,
@@ -373,7 +437,7 @@ export function sellEggsAndWithdrawMarket(
         type: 'sell' as const,
         timestamp: now,
         title: `Sold to ${store.name}`,
-        detail: `${qty} eggs × Rs. ${store.pricePerEgg}.00 · ${payoutMethod} (${masked})`,
+        detail: `${qty} eggs × Rs. ${store.pricePerEgg}.00 · ${payoutMethod} (${bankLabel}${masked})`,
         amountCoins: payout,
         eggs: -qty,
         method: mappedMethod,
@@ -451,6 +515,51 @@ export function validateUsername(raw: string): { valid: boolean; error?: string;
     return { valid: false, error: 'Letters and numbers only. No spaces or symbols.', normalized: trimmed };
   }
   return { valid: true, normalized: trimmed };
+}
+
+export function validateFullName(raw: string): { valid: boolean; error?: string; normalized: string } {
+  const collapsed = raw.trim().replace(/\s+/g, ' ');
+  if (!collapsed) {
+    return { valid: false, error: 'Please enter your name.', normalized: '' };
+  }
+  if (collapsed.length < 3) {
+    return { valid: false, error: 'Name must be at least 3 characters.', normalized: collapsed };
+  }
+  if (collapsed.length > 20) {
+    return { valid: false, error: 'Name must be 20 characters or fewer.', normalized: collapsed };
+  }
+  if (!/^[a-zA-Z0-9 ]+$/.test(collapsed)) {
+    return { valid: false, error: 'Use letters, numbers, and spaces only.', normalized: collapsed };
+  }
+  const alnum = collapsed.replace(/\s+/g, '');
+  if (alnum.length < 3) {
+    return { valid: false, error: 'Name must include at least 3 letters or numbers.', normalized: collapsed };
+  }
+  return { valid: true, normalized: collapsed };
+}
+
+export function normalizeWhatsappDigits(raw: string): string {
+  let digits = raw.replace(/\D/g, '');
+  if (digits.startsWith('00')) {
+    digits = digits.slice(2);
+  }
+  if (digits.startsWith('03') && digits.length === 11) {
+    digits = `92${digits.slice(1)}`;
+  } else if (digits.startsWith('3') && digits.length === 10) {
+    digits = `92${digits}`;
+  }
+  return digits;
+}
+
+export function whatsappToAuthEmail(raw: string): string {
+  const digits = normalizeWhatsappDigits(raw);
+  return `wa${digits}@users.${SITE_DOMAIN}`;
+}
+
+export function toAlnumUsername(raw: string, fallback = 'Member'): string {
+  const cleaned = raw.trim().replace(/[^a-zA-Z0-9]/g, '').slice(0, 20);
+  if (cleaned.length >= 3) return cleaned;
+  return `${cleaned}${fallback}`.slice(0, 20);
 }
 
 export function validateWhatsApp(raw: string): { valid: boolean; error?: string; normalized: string } {
@@ -536,6 +645,7 @@ export function createInitialFarmState(now = Date.now()): FarmState {
     eggBasket: 0,
     pendingEggs: 0,
     totalEggsCollected: 0,
+    referralEggsEarned: 0,
     totalEarnedCoins: 0,
     totalWithdrawnCoins: 0,
     pendingWithdrawCoins: 0,
@@ -611,6 +721,38 @@ export function getEffectiveEggYield(state: FarmState): number {
   return Math.max(1, Math.round(base * getHappinessMultiplier(state.happiness)));
 }
 
+export function computeDueEggsFromCycle(
+  state: FarmState,
+  dailyEggsPerHen = FARMI_HEN_PLAN.dailyEggs,
+  now = Date.now(),
+): {
+  dueEggs: number;
+  cycleEggs: number;
+  remainingMs: number;
+  nextDropMs: number;
+  completedCycles: number;
+} {
+  const totalHens = getTotalHens(state);
+  const manualPending = Math.max(0, Math.floor(state.pendingEggs || 0));
+  if (totalHens === 0) {
+    return { dueEggs: manualPending, cycleEggs: 0, remainingMs: 0, nextDropMs: 0, completedCycles: 0 };
+  }
+  const anchor = state.lastCollectedAt > 0 ? state.lastCollectedAt : now;
+  const elapsed = Math.max(0, now - anchor);
+  const completedCycles = Math.floor(elapsed / ONE_DAY_MS);
+  const perHen = Math.max(0, dailyEggsPerHen);
+  const cycleEggs = completedCycles * totalHens * perHen;
+  const remainingMs = completedCycles > 0 ? 0 : Math.max(0, ONE_DAY_MS - elapsed);
+  const nextDropMs = Math.max(1000, ONE_DAY_MS - (elapsed % ONE_DAY_MS));
+  return {
+    dueEggs: manualPending + cycleEggs,
+    cycleEggs,
+    remainingMs,
+    nextDropMs,
+    completedCycles,
+  };
+}
+
 function appendActivity(
   state: FarmState,
   entry: Omit<ActivityEntry, 'id' | 'timestamp'>,
@@ -662,7 +804,9 @@ export function buyHen(
   const next: FarmState = {
     ...state,
     coins: state.coins - totalCost,
-    pendingEggs: state.pendingEggs + qty,
+    eggBasket: state.eggBasket + qty,
+    totalEggsCollected: state.totalEggsCollected + qty,
+    lastCollectedAt: now,
     ownedHens: {
       ...state.ownedHens,
       [breedId]: (state.ownedHens[breedId] || 0) + qty,
@@ -670,8 +814,9 @@ export function buyHen(
     activity: appendActivity(
       state,
       {
-        message: `Bought ${qty} ${breed.name}${qty > 1 ? 's' : ''} for your flock.`,
+        message: `Bought ${qty} ${breed.name}${qty > 1 ? 's' : ''} (+${qty} starter ${qty === 1 ? 'egg' : 'eggs'} credited).`,
         deltaCoins: -totalCost,
+        deltaEggs: qty,
       },
       now,
     ),
@@ -680,8 +825,9 @@ export function buyHen(
       {
         type: 'buy',
         title: `Bought ${breed.name}`,
-        detail: `${qty} × ${breed.costCoins} Demo Coins`,
+        detail: `${qty} × ${breed.costCoins} Coins · +${qty} starter ${qty === 1 ? 'egg' : 'eggs'}`,
         amountCoins: -totalCost,
+        eggs: qty,
         status: 'Completed',
       },
       now,
@@ -693,9 +839,11 @@ export function buyHen(
 export function collectEggs(
   state: FarmState,
   now = Date.now(),
+  dailyEggsPerHen = FARMI_HEN_PLAN.dailyEggs,
 ): { ok: boolean; collected: number; error?: string; state: FarmState } {
   const totalHens = getTotalHens(state);
-  if (totalHens === 0) {
+  const { dueEggs, remainingMs } = computeDueEggsFromCycle(state, dailyEggsPerHen, now);
+  if (totalHens === 0 && dueEggs === 0) {
     return {
       ok: false,
       collected: 0,
@@ -703,19 +851,26 @@ export function collectEggs(
       state,
     };
   }
-  const yieldAmount = state.pendingEggs > 0 ? state.pendingEggs : getEffectiveEggYield(state);
+  if (dueEggs <= 0) {
+    return {
+      ok: false,
+      collected: 0,
+      error: `0 eggs due right now. Next collection ready in ${formatCycleCountdown(remainingMs)}.`,
+      state,
+    };
+  }
   const next: FarmState = {
     ...state,
-    eggBasket: state.eggBasket + yieldAmount,
+    eggBasket: state.eggBasket + dueEggs,
     pendingEggs: 0,
-    totalEggsCollected: state.totalEggsCollected + yieldAmount,
+    totalEggsCollected: state.totalEggsCollected + dueEggs,
     lastCollectedAt: now,
     happiness: Math.max(40, state.happiness - 4),
     activity: appendActivity(
       state,
       {
-        message: `Collected ${yieldAmount} farm-fresh ${yieldAmount === 1 ? 'egg' : 'eggs'} from the coop.`,
-        deltaEggs: yieldAmount,
+        message: `Collected ${dueEggs} farm-fresh ${dueEggs === 1 ? 'egg' : 'eggs'} from the coop.`,
+        deltaEggs: dueEggs,
       },
       now,
     ),
@@ -724,15 +879,15 @@ export function collectEggs(
       {
         type: 'collect',
         title: 'Collected Eggs',
-        detail: `${yieldAmount} ${yieldAmount === 1 ? 'egg' : 'eggs'} moved to basket`,
+        detail: `${dueEggs} ${dueEggs === 1 ? 'egg' : 'eggs'} moved to basket`,
         amountCoins: 0,
-        eggs: yieldAmount,
+        eggs: dueEggs,
         status: 'Completed',
       },
       now,
     ),
   };
-  return { ok: true, collected: yieldAmount, state: next };
+  return { ok: true, collected: dueEggs, state: next };
 }
 
 export const EGG_STORES: EggStore[] = [
@@ -975,6 +1130,7 @@ export function requestPendingWithdrawal(
   accountHolder: string,
   accountNumber: string,
   now = Date.now(),
+  bankDetails?: BankTransferDetails,
 ): { ok: boolean; error?: string; state: FarmState } {
   const amount = Math.floor(rawAmount);
   if (!Number.isFinite(amount) || amount < MIN_WITHDRAW_COINS) {
@@ -993,15 +1149,34 @@ export function requestPendingWithdrawal(
       state,
     };
   }
-  const holder = accountHolder.trim();
-  if (holder.length < 2) {
-    return { ok: false, error: 'Please enter the account holder name.', state };
+  const holder =
+    method === 'Bank Transfer' ? (bankDetails?.bankHolderName ?? accountHolder).trim() : accountHolder.trim();
+  const rawNum =
+    method === 'Bank Transfer' ? (bankDetails?.bankAccountNo ?? accountNumber).trim() : accountNumber.trim();
+  const bankName =
+    method === 'Bank Transfer' ? (bankDetails?.bankName ?? '').trim() : '';
+
+  if (method === 'Bank Transfer') {
+    if (holder.length < 2) {
+      return { ok: false, error: 'Please enter the bankholder name.', state };
+    }
+    if (bankName.length < 2) {
+      return { ok: false, error: 'Please enter the bank name.', state };
+    }
+    if (rawNum.replace(/[\s\-]/g, '').length < 4) {
+      return { ok: false, error: 'Please enter a valid bank account number.', state };
+    }
+  } else {
+    if (holder.length < 2) {
+      return { ok: false, error: 'Please enter the account holder name.', state };
+    }
+    const numClean = rawNum.replace(/[\s\-]/g, '');
+    if (numClean.length < 4) {
+      return { ok: false, error: 'Please enter at least the last 4 digits or account number.', state };
+    }
   }
-  const numClean = accountNumber.trim().replace(/[\s\-]/g, '');
-  if (numClean.length < 4) {
-    return { ok: false, error: 'Please enter at least the last 4 digits or account number.', state };
-  }
-  const masked = maskAccountReference(accountNumber);
+  const masked = maskAccountReference(rawNum);
+  const bankLabel = bankName ? `${bankName} · ` : '';
   const next: FarmState = {
     ...state,
     coins: Math.max(0, state.coins - amount),
@@ -1021,7 +1196,7 @@ export function requestPendingWithdrawal(
       {
         type: 'withdraw',
         title: 'Pending Withdrawal',
-        detail: `${method} · ${holder} (${masked})`,
+        detail: `${method} · ${bankLabel}${holder} (${masked})`,
         amountCoins: -amount,
         method,
         status: 'Pending Withdrawal',
