@@ -24,6 +24,7 @@ export default defineConfig(() => {
           orientation: 'portrait',
           scope: '/',
           start_url: '/',
+          prefer_related_applications: false,
           icons: [
             {
               src: '/pwa-192x192.png',
@@ -46,10 +47,14 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
-          globIgnores: ['**/node_modules/**/*', 'sw.js', 'workbox-*.js'],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff2}'],
+          globIgnores: ['**/node_modules/**/*', 'sw.js', 'workbox-*.js', '**/certificates/**'],
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api\//],
+        },
+        devOptions: {
+          enabled: true,
+          type: 'module',
         },
       }),
       // Copies src/assets into dist/ so root-relative URLs like

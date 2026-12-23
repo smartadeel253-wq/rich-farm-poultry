@@ -295,64 +295,52 @@ export const SupportModals: React.FC<SupportModalsProps> = ({
             <div>
               <h2 className="font-display font-black text-xl text-[#004f4a]">Install {SITE_NAME}</h2>
               <p className="text-xs text-[#6c4820] mt-1">
-                Download the Android APK directly or add {SITE_NAME} to your home screen.
+                Install {SITE_NAME} directly to your home screen as a fast full-screen app.
               </p>
             </div>
 
             <div className="space-y-2">
-              {apkAvailable ? (
-                <a
-                  href="/api/download-apk"
-                  download="rich-poultry-farm.apk"
-                  className="w-full rounded-full surface-lime border-2 border-[#f2c33d] py-3 text-sm font-display font-black text-[#0f3800] flex items-center justify-center gap-2 no-underline"
-                >
-                  <Download className="w-4 h-4" />
-                  Download Android APK
-                </a>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setApkMsg(
-                      'Signed APK file has not been uploaded yet (place rich-poultry-farm.apk in /public). Use Install App / Add to Home Screen below for instant access!',
-                    )
-                  }
-                  className="w-full rounded-full surface-lime border-2 border-[#f2c33d] py-3 text-sm font-display font-black text-[#0f3800] flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <Download className="w-4 h-4" />
-                  Download Android APK
-                </button>
-              )}
-
-              {pwa.isInstallable ? (
+              {pwa.isInstalled ? (
+                <p className="rounded-xl bg-[#e9fbf0] border border-[#80d694] px-3 py-2.5 text-xs font-bold text-[#14532d]">
+                  {SITE_NAME} is already installed on your device.
+                </p>
+              ) : pwa.isInstallable ? (
                 <button
                   type="button"
                   onClick={() => {
                     void pwa.promptInstall().then((outcome) => {
                       if (outcome === 'accepted') {
-                        setApkMsg(`${SITE_NAME} installed to your home screen!`);
+                        setApkMsg(`${SITE_NAME} has been added to your home screen!`);
+                      } else if (outcome === 'dismissed') {
+                        setApkMsg('Install cancelled. You can tap Install App anytime to add it.');
                       }
                     });
                   }}
-                  className="w-full rounded-full surface-teal border border-[#f2c33d] py-2.5 text-xs font-display font-extrabold text-white flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="w-full rounded-full surface-lime border-2 border-[#f2c33d] py-3 text-sm font-display font-black text-[#0f3800] flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <Smartphone className="w-4 h-4" />
-                  Install App / Add to Home Screen
+                  Install App Now (One Tap)
                 </button>
-              ) : pwa.isInstalled ? (
-                <p className="rounded-xl bg-[#e9fbf0] border border-[#80d694] px-3 py-2 text-xs font-bold text-[#14532d]">
-                  Already installed on your home screen.
-                </p>
               ) : pwa.isIOS ? (
-                <p className="rounded-xl bg-[#fff8e9] border border-[#e3b74c] px-3 py-2 text-[11px] font-semibold text-[#5d3d1e]">
-                  On iPhone/iPad: tap <strong>Share</strong> in Safari, then choose{' '}
+                <p className="rounded-xl bg-[#fff8e9] border border-[#e3b74c] px-3 py-2.5 text-[11px] font-semibold text-[#5d3d1e]">
+                  On iPhone/iPad Safari, tap the <strong>Share</strong> icon and select{' '}
                   <strong>“Add to Home Screen”</strong>.
                 </p>
               ) : (
-                <p className="rounded-xl bg-[#fff8e9] border border-[#e3b74c] px-3 py-2 text-[11px] font-semibold text-[#5d3d1e]">
-                  Open <strong>{SITE_DOMAIN}</strong> in Chrome and tap menu (⋮) →{' '}
-                  <strong>“Add to Home screen”</strong> / <strong>“Install app”</strong>.
+                <p className="rounded-xl bg-[#fff8e9] border border-[#e3b74c] px-3 py-2.5 text-[11px] font-semibold text-[#5d3d1e]">
+                  Open <strong>{SITE_DOMAIN}</strong> in Chrome on Android or desktop to install the WebAPK app directly to your home screen.
                 </p>
+              )}
+
+              {apkAvailable && (
+                <a
+                  href="/api/download-apk"
+                  download="rich-poultry-farm.apk"
+                  className="w-full rounded-full surface-teal border border-[#f2c33d] py-2.5 text-xs font-display font-extrabold text-white flex items-center justify-center gap-1.5 no-underline"
+                >
+                  <Download className="w-4 h-4" />
+                  Download Android APK
+                </a>
               )}
 
               {apkMsg && (

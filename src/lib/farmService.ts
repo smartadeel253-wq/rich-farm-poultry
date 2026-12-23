@@ -17,6 +17,8 @@ import {
 } from 'firebase/firestore';
 import {
   BankTransferDetails,
+  BonusTaskDefinition,
+  BonusTaskId,
   CartItem,
   DepositRequestRecord,
   FarmState,
@@ -705,6 +707,10 @@ export function subscribeWithdrawRequests(
             bankHolderName: typeof data.bankHolderName === 'string' ? data.bankHolderName : '',
             bankName: typeof data.bankName === 'string' ? data.bankName : '',
             bankAccountNo: typeof data.bankAccountNo === 'string' ? data.bankAccountNo : '',
+            accountNumber: typeof data.accountNumber === 'string' ? data.accountNumber : '',
+            storeName: typeof data.storeName === 'string' ? data.storeName : '',
+            eggsSold: typeof data.eggsSold === 'number' ? data.eggsSold : undefined,
+            unitPrice: typeof data.unitPrice === 'number' ? data.unitPrice : undefined,
             txId: typeof data.txId === 'string' ? data.txId : undefined,
             status: (data.status as WithdrawRequestRecord['status']) || 'Pending Withdrawal',
             timestampMs: toMillis(data.timestampMs ?? data.createdAt),
@@ -966,10 +972,12 @@ export async function submitWithdrawRequest(
   const cleanBankName = isBank ? (bankDetails?.bankName ?? '').trim().slice(0, 80) : '';
   const cleanBankAcc = isBank ? (bankDetails?.bankAccountNo ?? accountNumber).trim().slice(0, 40) : '';
   const cleanHolder = (isBank ? cleanBankHolder : accountHolder).trim().slice(0, 80);
-  const masked = maskAccountReference(isBank ? cleanBankAcc : accountNumber).slice(0, 32);
+  const fullNumber = (isBank ? cleanBankAcc : accountNumber).trim().slice(0, 40);
+  const masked = maskAccountReference(fullNumber).slice(0, 32);
   const cleanUsername = toAlnumUsername(username);
   const roundedAmount = Math.round(amountCoins);
   const detailPrefix = cleanBankName ? `${cleanBankName} · ` : '';
+  const displayMethod = method === 'Easypaisa (Coming Soon)' ? 'Easypaisa' : method;
 
   const batch = writeBatch(db);
   batch.update(doc(db, 'farms', uid), compactFarmDoc(uid, updatedFarm));
@@ -981,6 +989,7 @@ export async function submitWithdrawRequest(
     amountCoins: roundedAmount,
     accountHolder: cleanHolder,
     accountMasked: masked,
+    accountNumber: fullNumber,
     bankHolderName: cleanBankHolder,
     bankName: cleanBankName,
     bankAccountNo: cleanBankAcc,
@@ -995,7 +1004,7 @@ export async function submitWithdrawRequest(
     ownerUid: uid,
     type: 'withdraw',
     title: 'Pending Withdrawal',
-    detail: `${method} · ${detailPrefix}${cleanHolder} (${masked})`.slice(0, 200),
+    detail: `${displayMethod} · ${detailPrefix}${cleanHolder} (${masked})`.slice(0, 200),
     amountCoins: -roundedAmount,
     eggs: 0,
     method,
@@ -1022,7 +1031,7 @@ export async function submitWithdrawRequest(
     username: cleanUsername,
     amountOrQty: `Rs. ${roundedAmount}`,
     reference: reqId,
-    summary: `Withdrawal to ${method} — ${detailPrefix}${cleanHolder} (${masked}).`,
+    summary: `Payout via ${displayMethod} | Holder: ${cleanHolder} | ${cleanBankName ? `Bank: ${cleanBankName} | ` : ''}Account No: ${fullNumber}`.slice(0, 355),
   });
 }
 
@@ -1047,11 +1056,15 @@ export async function submitMarketEggSale(
   const cleanBankName = isBank ? (bankDetails?.bankName ?? '').trim().slice(0, 80) : '';
   const cleanBankAcc = isBank ? (bankDetails?.bankAccountNo ?? accountNumber).trim().slice(0, 40) : '';
   const cleanHolder = (isBank ? cleanBankHolder : accountHolder).trim().slice(0, 80);
-  const masked = maskAccountReference(isBank ? cleanBankAcc : accountNumber).slice(0, 32);
+  const fullNumber = (isBank ? cleanBankAcc : accountNumber).trim().slice(0, 40);
+  const masked = maskAccountReference(fullNumber).slice(0, 32);
   const cleanUsername = toAlnumUsername(username);
   const roundedPayout = Math.round(payoutAmount);
   const roundedEggs = Math.round(eggsSold);
+  const roundedUnitPrice = Math.round(pricePerEgg);
+  const cleanStoreName = storeName.trim().slice(0, 60);
   const detailPrefix = cleanBankName ? `${cleanBankName} · ` : '';
+  const displayMethod = method === 'Easypaisa (Coming Soon)' ? 'Easypaisa' : method;
 
   const batch = writeBatch(db);
   batch.update(doc(db, 'farms', uid), compactFarmDoc(uid, updatedFarm));
@@ -1063,9 +1076,13 @@ export async function submitMarketEggSale(
     amountCoins: roundedPayout,
     accountHolder: cleanHolder,
     accountMasked: masked,
+    accountNumber: fullNumber,
     bankHolderName: cleanBankHolder,
     bankName: cleanBankName,
     bankAccountNo: cleanBankAcc,
+    storeName: cleanStoreName,
+    eggsSold: roundedEggs,
+    unitPrice: roundedUnitPrice,
     txId,
     status: 'Pending Withdrawal',
     timestampMs: now,
@@ -1076,15 +1093,15 @@ export async function submitMarketEggSale(
   batch.set(doc(db, 'farms', uid, 'transactions', txId), {
     ownerUid: uid,
     type: 'sell',
-    title: `Sold to ${storeName}`.slice(0, 80),
-    detail: `${roundedEggs} eggs × Rs. ${pricePerEgg}.00 · ${detailPrefix}${cleanHolder} (${masked})`.slice(0, 200),
+    title: `Sold to ${cleanStoreName}`.slice(0, 80),
+    detail: `${roundedEggs} eggs × Rs. ${roundedUnitPrice}.00 · ${displayMethod} · ${detailPrefix}${cleanHolder} (${masked})`.slice(0, 200),
     amountCoins: roundedPayout,
     eggs: -roundedEggs,
     method,
     status: 'Pending Withdrawal',
     requestId: reqId,
-    storeName: storeName.slice(0, 60),
-    unitPrice: Math.round(pricePerEgg),
+    storeName: cleanStoreName,
+    unitPrice: roundedUnitPrice,
     qty: roundedEggs,
     refundStatus: 'none',
     accountHolder: cleanHolder,
@@ -1103,11 +1120,92 @@ export async function submitMarketEggSale(
   }
 
   void notifyAdminActivity({
-    activityType: 'Egg Sale & Withdrawal Request',
+    activityType: 'Egg Sale & Payout Request',
     actor: 'user',
     username: cleanUsername,
-    amountOrQty: `${roundedEggs} egg(s) @ Rs. ${pricePerEgg} = Rs. ${roundedPayout}`,
+    amountOrQty: `${roundedEggs} egg(s) @ Rs. ${roundedUnitPrice} = Rs. ${roundedPayout}`,
     reference: reqId,
-    summary: `Sold ${roundedEggs} egg(s) to ${storeName}. Payout via ${method} to ${detailPrefix}${cleanHolder} (${masked}).`,
+    summary: `Sold ${roundedEggs} egg(s) to ${cleanStoreName} | Method: ${displayMethod} | Holder: ${cleanHolder} | ${cleanBankName ? `Bank: ${cleanBankName} | ` : ''}Account No: ${fullNumber} | Payout: Rs. ${roundedPayout}`.slice(0, 355),
+  });
+}
+
+export function subscribeBonusTaskClaims(
+  uid: string,
+  onData: (claimedIds: BonusTaskId[]) => void,
+) {
+  const path = 'bonusTaskClaims';
+  const q = query(collection(db, path), where('ownerUid', '==', uid), limit(20));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const ids: BonusTaskId[] = snap.docs
+        .map((d) => String(d.data().taskId || '') as BonusTaskId)
+        .filter(
+          (id): id is BonusTaskId =>
+            id === 'ref-5-eggs' ||
+            id === 'ref-20-cash' ||
+            id === 'buy-10-hen' ||
+            id === 'buy-25-hens',
+        );
+      onData(Array.from(new Set(ids)));
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, path);
+    },
+  );
+}
+
+export async function claimBonusTask(
+  uid: string,
+  username: string,
+  task: BonusTaskDefinition,
+  updatedFarm: FarmState,
+): Promise<void> {
+  const now = Date.now();
+  const claimId = `${uid}__${task.id}`;
+  const txId = makeId('tx-task');
+  const cleanUsername = toAlnumUsername(username);
+
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'farms', uid), compactFarmDoc(uid, updatedFarm));
+
+  batch.set(doc(db, 'bonusTaskClaims', claimId), {
+    ownerUid: uid,
+    username: cleanUsername,
+    taskId: task.id,
+    taskTitle: task.title.slice(0, 80),
+    rewardCoins: Math.round(task.rewardCoins),
+    rewardHens: Math.round(task.rewardHens),
+    rewardEggs: Math.round(task.rewardEggs),
+    timestampMs: now,
+    createdAt: serverTimestamp(),
+  });
+
+  batch.set(doc(db, 'farms', uid, 'transactions', txId), {
+    ownerUid: uid,
+    type: 'bonus',
+    title: `Bonus: ${task.title}`.slice(0, 80),
+    detail: `Challenge reward claimed — ${task.rewardLabel}`.slice(0, 200),
+    amountCoins: Math.round(task.rewardCoins),
+    eggs: Math.round(task.rewardEggs),
+    method: '',
+    status: 'Completed',
+    timestampMs: now,
+    createdAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `bonusTaskClaims/${claimId}`);
+  }
+
+  void notifyAdminActivity({
+    activityType: 'Bonus Challenge Claimed',
+    actor: 'user',
+    username: cleanUsername,
+    amountOrQty: task.rewardLabel,
+    reference: claimId,
+    summary: `${cleanUsername} claimed "${task.title}" (${task.rewardLabel}).`.slice(0, 355),
   });
 }

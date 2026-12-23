@@ -191,6 +191,10 @@
         "bankHolderName": { "type": "string", "minLength": 0, "maxLength": 80 },
         "bankName": { "type": "string", "minLength": 0, "maxLength": 80 },
         "bankAccountNo": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "accountNumber": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "storeName": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "eggsSold": { "type": "number" },
+        "unitPrice": { "type": "number" },
         "status": { "type": "string", "enum": ["Pending Withdrawal", "Pending Review", "Approved", "Rejected"] },
         "timestampMs": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -253,6 +257,23 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["henPriceRs", "dailyEggsPerHen", "referEggsBonus", "easyPaisaAccountName", "easyPaisaAccountNumber", "ceoWhatsappNumber", "whatsappChannelUrl", "updatedAt"]
+    },
+    "BonusTaskClaim": {
+      "title": "BonusTaskClaim",
+      "description": "Immutable record of a one-time bonus challenge claimed by a member.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 3, "maxLength": 20, "pattern": "^[a-zA-Z0-9]+$" },
+        "taskId": { "type": "string", "enum": ["ref-5-eggs", "ref-20-cash", "buy-10-hen", "buy-25-hens"] },
+        "taskTitle": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "rewardCoins": { "type": "number" },
+        "rewardHens": { "type": "number" },
+        "rewardEggs": { "type": "number" },
+        "timestampMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "username", "taskId", "taskTitle", "rewardCoins", "rewardHens", "rewardEggs", "timestampMs", "createdAt"]
     }
   },
   "firestore": {
@@ -267,6 +288,7 @@
     "/withdrawRequests/{requestId}": { "schema": { "$ref": "#/entities/WithdrawRequest" }, "description": "Pending withdrawal requests." },
     "/refundRequests/{refundId}": { "schema": { "$ref": "#/entities/RefundRequest" }, "description": "Egg sale refund requests awaiting admin approval." },
     "/adminActivityLogs/{logId}": { "schema": { "$ref": "#/entities/AdminActivityLog" }, "description": "Activity log mirroring owner Gmail notifications." },
-    "/settings/{settingId}": { "schema": { "$ref": "#/entities/AppSettings" }, "description": "Public non-PII platform configuration document." }
+    "/settings/{settingId}": { "schema": { "$ref": "#/entities/AppSettings" }, "description": "Public non-PII platform configuration document." },
+    "/bonusTaskClaims/{claimId}": { "schema": { "$ref": "#/entities/BonusTaskClaim" }, "description": "One-time bonus challenge claim records preventing double claims." }
   }
 }

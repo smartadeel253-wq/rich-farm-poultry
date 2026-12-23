@@ -30,6 +30,8 @@ import {
   Eye,
   Download,
   X,
+  Copy,
+  Check,
 } from 'lucide-react';
 import {
   ADMIN_EMAIL,
@@ -136,6 +138,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [adjNote, setAdjNote] = useState('');
   const [statusNoteByUid, setStatusNoteByUid] = useState<Record<string, string>>({});
   const [confirmRemoveUid, setConfirmRemoveUid] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [proofModal, setProofModal] = useState<{
     open: boolean;
     loading: boolean;
@@ -450,8 +453,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       );
       onToast(
         action === 'approve'
-          ? `Withdrawal Rs. ${wd.amountCoins} marked Approved.`
-          : `Withdrawal Rs. ${wd.amountCoins} rejected & refunded.`,
+          ? `Payout of Rs. ${wd.amountCoins} marked Paid.`
+          : wd.eggsSold && wd.eggsSold > 0
+            ? `Payout rejected — ${wd.eggsSold} egg(s) restored to ${wd.username}.`
+            : `Withdrawal Rs. ${wd.amountCoins} rejected & refunded.`,
       );
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Withdrawal update failed.', 'error');
@@ -1117,16 +1122,47 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     {snapshot.withdrawRequests.map((wd) => {
                       const isPending =
                         wd.status === 'Pending Withdrawal' || wd.status === 'Pending Review';
+                      const isBank =
+                        wd.method === 'Bank Transfer' ||
+                        Boolean(wd.bankHolderName || wd.bankName || wd.bankAccountNo);
+                      const displayMethod =
+                        wd.method === 'Easypaisa (Coming Soon)' ? 'Easypaisa' : wd.method;
+                      const fullAccountNo =
+                        (isBank ? wd.bankAccountNo : wd.accountNumber) ||
+                        wd.accountNumber ||
+                        wd.bankAccountNo ||
+                        '';
+                      const shownAccountNo = fullAccountNo || wd.accountMasked || '—';
+                      const holderLabel = isBank ? 'Bank Holder Name' : 'Account Holder Name';
+                      const numberLabel = isBank ? 'Bank Account Number' : 'Account / Mobile Number';
+                      const memberInfo = snapshot.users.find((u) => u.uid === wd.ownerUid);
+                      const copyKey = `wd-acc-${wd.id}`;
+
+                      const handleCopyAccount = async () => {
+                        if (!fullAccountNo) return;
+                        try {
+                          await navigator.clipboard.writeText(fullAccountNo);
+                          setCopiedKey(copyKey);
+                          window.setTimeout(() => setCopiedKey((cur) => (cur === copyKey ? null : cur)), 1800);
+                          onToast(`Copied ${fullAccountNo}`);
+                        } catch {
+                          onToast('Could not copy automatically. Please select and copy.', 'error');
+                        }
+                      };
+
                       return (
                         <article key={wd.id} className="gold-frame-soft rounded-[22px] p-4 space-y-2.5">
                           <div className="flex items-start justify-between gap-2">
                             <div className="flex items-center gap-2.5 min-w-0">
-                              <PaymentBrandIcon method={wd.method} className="w-10 h-10" />
+                              <PaymentBrandIcon method={wd.method} className="w-10 h-10 shrink-0" />
                               <div className="min-w-0">
                                 <h3 className="font-display font-black text-base text-[#004f4a] truncate">
                                   {wd.username} · Rs. {wd.amountCoins}
                                 </h3>
-                                <p className="text-xs text-[#6c4820]">{fmtDate(wd.timestampMs)}</p>
+                                <p className="text-xs text-[#6c4820]">
+                                  {fmtDate(wd.timestampMs)}
+                                  {memberInfo?.whatsapp ? ` · WA: ${memberInfo.whatsapp}` : ''}
+                                </p>
                               </div>
                             </div>
                             <span
@@ -1141,26 +1177,64 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                               {wd.status}
                             </span>
                           </div>
-                          <p className="text-xs text-[#4a2e10]">
-                            <strong>Method:</strong> {wd.method} · <strong>Holder:</strong>{' '}
-                            {wd.accountHolder} ({wd.accountMasked})
-                          </p>
-                          {(wd.method === 'Bank Transfer' || wd.bankHolderName || wd.bankName || wd.bankAccountNo) && (
-                            <div className="rounded-xl bg-[#fff8e9] border border-[#e8cfa0] p-2.5 grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] text-[#4a2e10]">
-                              <p className="min-w-0 break-words">
-                                <span className="block font-bold text-[#004f4a]">Bank Holder Name</span>
-                                {wd.bankHolderName || wd.accountHolder || '—'}
-                              </p>
-                              <p className="min-w-0 break-words">
+
+                          <div className="rounded-xl bg-[#fff8e9] border border-[#e8cfa0] p-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px] text-[#4a2e10]">
+                            <p className="min-w-0 break-words">
+                              <span className="block font-bold text-[#004f4a]">Payment Method</span>
+                              {displayMethod}
+                            </p>
+                            <p className="min-w-0 break-words">
+                              <span className="block font-bold text-[#004f4a]">Store / Buyer</span>
+                              {wd.storeName || '—'}
+                            </p>
+                            <p className="min-w-0 break-words">
+                              <span className="block font-bold text-[#004f4a]">Eggs Sold & Rate</span>
+                              {wd.eggsSold && wd.eggsSold > 0
+                                ? `${wd.eggsSold} egg(s)${wd.unitPrice ? ` × Rs. ${wd.unitPrice}` : ''} = Rs. ${wd.amountCoins}`
+                                : `Rs. ${wd.amountCoins} (Legacy request)`}
+                            </p>
+                            <p className="min-w-0 break-words">
+                              <span className="block font-bold text-[#004f4a]">{holderLabel}</span>
+                              {wd.bankHolderName || wd.accountHolder || '—'}
+                            </p>
+                            {isBank && (
+                              <p className="min-w-0 break-words sm:col-span-2">
                                 <span className="block font-bold text-[#004f4a]">Bank Name</span>
                                 {wd.bankName || '—'}
                               </p>
+                            )}
+                            <div className="min-w-0 sm:col-span-2 flex items-center justify-between gap-2 pt-1 border-t border-[#ebd3a6]">
                               <p className="min-w-0 break-all tabular-nums">
-                                <span className="block font-bold text-[#004f4a]">Bank Account Number</span>
-                                {wd.bankAccountNo || wd.accountMasked || '—'}
+                                <span className="block font-bold text-[#004f4a]">{numberLabel}</span>
+                                <span className="text-xs font-extrabold text-[#143d39]">
+                                  {shownAccountNo}
+                                </span>
+                                {!fullAccountNo && (
+                                  <span className="block text-[10px] text-[#8a5500]">
+                                    Older request — only masked digits were saved.
+                                  </span>
+                                )}
                               </p>
+                              {fullAccountNo && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleCopyAccount()}
+                                  className="rounded-full surface-teal border border-[#f2c33d] px-3 py-1.5 text-[11px] font-bold text-white flex items-center gap-1 shrink-0 cursor-pointer"
+                                >
+                                  {copiedKey === copyKey ? (
+                                    <>
+                                      <Check className="w-3.5 h-3.5" /> Copied
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Copy className="w-3.5 h-3.5" /> Copy
+                                    </>
+                                  )}
+                                </button>
+                              )}
                             </div>
-                          )}
+                          </div>
+
                           {isPending && (
                             <div className="grid grid-cols-2 gap-2 pt-1">
                               <button
@@ -1177,7 +1251,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                 onClick={() => void handleWithdrawAction(wd, 'reject')}
                                 className="rounded-full bg-[#fee2e2] border border-[#fca5a5] py-2 text-xs font-display font-black text-[#7f1d1d] flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60"
                               >
-                                <XCircle className="w-4 h-4" /> Reject & Refund
+                                <XCircle className="w-4 h-4" />{' '}
+                                {wd.eggsSold && wd.eggsSold > 0 ? 'Reject & Restore Eggs' : 'Reject & Refund'}
                               </button>
                             </div>
                           )}

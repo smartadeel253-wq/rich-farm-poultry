@@ -361,6 +361,10 @@ export async function loadAdminSnapshot(): Promise<AdminSnapshot> {
           bankHolderName: typeof data.bankHolderName === 'string' ? data.bankHolderName : '',
           bankName: typeof data.bankName === 'string' ? data.bankName : '',
           bankAccountNo: typeof data.bankAccountNo === 'string' ? data.bankAccountNo : '',
+          accountNumber: typeof data.accountNumber === 'string' ? data.accountNumber : '',
+          storeName: typeof data.storeName === 'string' ? data.storeName : '',
+          eggsSold: typeof data.eggsSold === 'number' ? data.eggsSold : undefined,
+          unitPrice: typeof data.unitPrice === 'number' ? data.unitPrice : undefined,
           txId: typeof data.txId === 'string' ? data.txId : undefined,
           status: (data.status as WithdrawRequestRecord['status']) || 'Pending Withdrawal',
           timestampMs: toMillis(data.timestampMs ?? data.createdAt),
@@ -942,15 +946,30 @@ export async function adminResolveWithdrawRequest(
   action: 'approve' | 'reject',
 ): Promise<FarmState> {
   const amt = Math.round(wd.amountCoins);
+  const eggsToRestore = wd.eggsSold && wd.eggsSold > 0 ? Math.round(wd.eggsSold) : 0;
+  const isEggSale = eggsToRestore > 0;
+  const displayMethod = wd.method === 'Easypaisa (Coming Soon)' ? 'Easypaisa' : wd.method;
+  const bankPrefix = wd.bankName ? `${wd.bankName} · ` : '';
+  const payoutRef = wd.accountNumber || wd.bankAccountNo || wd.accountMasked;
+
   const nextFarm: FarmState = {
     ...currentFarm,
     pendingWithdrawCoins: Math.max(0, Math.round(currentFarm.pendingWithdrawCoins - amt)),
+    // totalWithdrawnCoins was already incremented when the sale/withdrawal request was submitted.
     totalWithdrawnCoins:
-      action === 'approve'
-        ? Math.round(currentFarm.totalWithdrawnCoins + amt)
-        : currentFarm.totalWithdrawnCoins,
-    withdrawableCoins:
       action === 'reject'
+        ? Math.max(0, Math.round(currentFarm.totalWithdrawnCoins - amt))
+        : currentFarm.totalWithdrawnCoins,
+    eggBasket:
+      action === 'reject' && isEggSale
+        ? Math.round(currentFarm.eggBasket + eggsToRestore)
+        : currentFarm.eggBasket,
+    totalEarnedCoins:
+      action === 'reject' && isEggSale
+        ? Math.max(0, Math.round(currentFarm.totalEarnedCoins - amt))
+        : currentFarm.totalEarnedCoins,
+    withdrawableCoins:
+      action === 'reject' && !isEggSale
         ? Math.round((currentFarm.withdrawableCoins || 0) + amt)
         : currentFarm.withdrawableCoins || 0,
   };
@@ -962,6 +981,16 @@ export async function adminResolveWithdrawRequest(
     types: ['withdraw', 'sell'],
   });
 
+  const salePrefix = isEggSale
+    ? `${eggsToRestore} egg(s)${wd.unitPrice ? ` × Rs. ${wd.unitPrice}.00` : ''} · `
+    : '';
+  const statusOutcome =
+    action === 'approve'
+      ? 'Paid by Admin'
+      : isEggSale
+        ? `Rejected — ${eggsToRestore} egg(s) restored`
+        : 'Rejected & refunded';
+
   const batch = writeBatch(adminDb);
   batch.update(doc(adminDb, 'farms', wd.ownerUid), buildCompactFarm(wd.ownerUid, nextFarm));
   batch.update(doc(adminDb, 'withdrawRequests', wd.id), {
@@ -972,16 +1001,16 @@ export async function adminResolveWithdrawRequest(
   if (existingTxId) {
     batch.update(doc(adminDb, 'farms', wd.ownerUid, 'transactions', existingTxId), {
       status: action === 'approve' ? 'Approved' : 'Rejected',
-      detail: `${wd.method} · ${wd.accountHolder} (${wd.accountMasked}) · ${action === 'approve' ? 'Paid by Admin' : 'Rejected & refunded'}`.slice(0, 200),
+      detail: `${salePrefix}${displayMethod} · ${bankPrefix}${wd.accountHolder} (${wd.accountMasked}) · ${statusOutcome}`.slice(0, 200),
     });
   } else {
     batch.set(doc(adminDb, 'farms', wd.ownerUid, 'transactions', makeId('tx-wdr')), {
       ownerUid: wd.ownerUid,
       type: 'withdraw',
-      title: action === 'approve' ? 'Withdrawal Paid' : 'Withdrawal Refunded',
-      detail: `${wd.method} · ${wd.accountHolder} (${wd.accountMasked})`.slice(0, 200),
+      title: action === 'approve' ? 'Egg Sale Payout Paid' : isEggSale ? 'Egg Sale Rejected' : 'Withdrawal Refunded',
+      detail: `${salePrefix}${displayMethod} · ${bankPrefix}${wd.accountHolder} (${wd.accountMasked})`.slice(0, 200),
       amountCoins: action === 'approve' ? -amt : amt,
-      eggs: 0,
+      eggs: action === 'reject' && isEggSale ? eggsToRestore : 0,
       method: wd.method.slice(0, 40),
       status: action === 'approve' ? 'Approved' : 'Rejected',
       requestId: wd.id,
@@ -997,12 +1026,12 @@ export async function adminResolveWithdrawRequest(
   }
 
   void notifyAdminActivity({
-    activityType: action === 'approve' ? 'Withdrawal Approved & Paid' : 'Withdrawal Rejected',
+    activityType: action === 'approve' ? 'Egg Payout Approved & Paid' : 'Egg Payout Rejected',
     actor: 'admin',
     username: wd.username,
-    amountOrQty: `Rs. ${amt}`,
+    amountOrQty: isEggSale ? `${eggsToRestore} egg(s) · Rs. ${amt}` : `Rs. ${amt}`,
     reference: wd.id,
-    summary: `${action === 'approve' ? 'Approved payout' : 'Rejected & refunded'} via ${wd.method} (${wd.accountHolder}, ${wd.accountMasked}).`,
+    summary: `${statusOutcome} | ${wd.storeName ? `Store: ${wd.storeName} | ` : ''}Method: ${displayMethod} | Holder: ${wd.accountHolder} | ${wd.bankName ? `Bank: ${wd.bankName} | ` : ''}Account No: ${payoutRef}`.slice(0, 355),
     targetDb: adminDb,
   });
 

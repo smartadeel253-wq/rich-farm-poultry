@@ -169,6 +169,10 @@ export interface WithdrawRequestRecord {
   bankHolderName?: string;
   bankName?: string;
   bankAccountNo?: string;
+  accountNumber?: string;
+  storeName?: string;
+  eggsSold?: number;
+  unitPrice?: number;
   txId?: string;
   status: 'Pending Withdrawal' | 'Pending Review' | 'Approved' | 'Rejected';
   timestampMs: number;
@@ -382,6 +386,129 @@ export function computeReferralBonuses(
   };
 }
 
+export type BonusTaskId = 'ref-5-eggs' | 'ref-20-cash' | 'buy-10-hen' | 'buy-25-hens';
+
+export interface BonusTaskDefinition {
+  id: BonusTaskId;
+  category: 'referral' | 'flock';
+  title: string;
+  description: string;
+  target: number;
+  unitLabel: string;
+  rewardLabel: string;
+  rewardCoins: number;
+  rewardHens: number;
+  rewardEggs: number;
+}
+
+export const BONUS_TASKS: readonly BonusTaskDefinition[] = [
+  {
+    id: 'ref-20-cash',
+    category: 'referral',
+    title: '20 Valid Referrals Challenge',
+    description: 'Invite 20 direct members who each buy at least 1 hen to earn an instant Rs. 1,000 bonus.',
+    target: 20,
+    unitLabel: 'valid referrals',
+    rewardLabel: 'Rs. 1,000 Cash Bonus',
+    rewardCoins: 1000,
+    rewardHens: 0,
+    rewardEggs: 0,
+  },
+  {
+    id: 'ref-5-eggs',
+    category: 'referral',
+    title: '5 Valid Referrals Starter',
+    description: 'Bring 5 direct referrals who buy at least 1 hen to unlock 10 extra bonus eggs.',
+    target: 5,
+    unitLabel: 'valid referrals',
+    rewardLabel: '+10 Bonus Eggs',
+    rewardCoins: 0,
+    rewardHens: 0,
+    rewardEggs: 10,
+  },
+  {
+    id: 'buy-10-hen',
+    category: 'flock',
+    title: 'Buy 10 Hens — Get 1 Free',
+    description: 'Own 10 active hens in your flock and claim 1 free Farmi Hen plus 1 starter egg.',
+    target: 10,
+    unitLabel: 'active hens',
+    rewardLabel: '1 Free Hen (+1 Egg)',
+    rewardCoins: 0,
+    rewardHens: 1,
+    rewardEggs: 1,
+  },
+  {
+    id: 'buy-25-hens',
+    category: 'flock',
+    title: 'Flock Leader (25 Hens)',
+    description: 'Grow your active flock to 25 hens to receive 3 free Farmi Hens plus 3 starter eggs.',
+    target: 25,
+    unitLabel: 'active hens',
+    rewardLabel: '3 Free Hens (+3 Eggs)',
+    rewardCoins: 0,
+    rewardHens: 3,
+    rewardEggs: 3,
+  },
+] as const;
+
+export function getValidReferralCount(teamSummary: TeamSummary): number {
+  return teamSummary.members.filter((m) => m.level === 1 && (m.totalHensPurchased || 0) > 0).length;
+}
+
+export function computeBonusTaskProgress(
+  task: BonusTaskDefinition,
+  teamSummary: TeamSummary,
+  farm: FarmState,
+): { current: number; target: number; pct: number; eligible: boolean } {
+  const current =
+    task.category === 'referral' ? getValidReferralCount(teamSummary) : getTotalHens(farm);
+  const clamped = Math.min(task.target, Math.max(0, current));
+  return {
+    current,
+    target: task.target,
+    pct: task.target > 0 ? Math.round((clamped / task.target) * 100) : 0,
+    eligible: current >= task.target,
+  };
+}
+
+export function applyBonusTaskReward(
+  state: FarmState,
+  task: BonusTaskDefinition,
+  now = Date.now(),
+): FarmState {
+  const hadHensBefore = getTotalHens(state) > 0;
+  const nextCoins = state.coins + task.rewardCoins;
+  const nextEggs = state.eggBasket + task.rewardEggs;
+  const nextEarned = state.totalEarnedCoins + task.rewardCoins;
+  const nextHens =
+    task.rewardHens > 0
+      ? {
+          ...state.ownedHens,
+          'classic-white': (state.ownedHens['classic-white'] || 0) + task.rewardHens,
+        }
+      : state.ownedHens;
+
+  return {
+    ...state,
+    coins: nextCoins,
+    eggBasket: nextEggs,
+    totalEarnedCoins: nextEarned,
+    ownedHens: nextHens,
+    lastCollectedAt: !hadHensBefore && task.rewardHens > 0 ? now : state.lastCollectedAt,
+    activity: [
+      {
+        id: `act-task-${task.id}-${now}`,
+        timestamp: now,
+        message: `Claimed challenge reward: ${task.title} (${task.rewardLabel}).`,
+        deltaCoins: task.rewardCoins || undefined,
+        deltaEggs: task.rewardEggs || undefined,
+      },
+      ...state.activity,
+    ].slice(0, 20),
+  };
+}
+
 export const PAYMENT_METHODS: PaymentMethod[] = [
   'Easypaisa (Coming Soon)',
   'JazzCash',
@@ -416,7 +543,7 @@ export const EGG_MARKET_STORES: MarketStore[] = [
   { id: 'fresh-eggs-hub', name: 'Fresh Valley Eggs', pricePerEgg: 25, minEggs: 1, maxEggs: 1000000, awningTone: 'teal' },
   { id: 'green-valley-mart', name: 'Prime Harvest Egg Mart', pricePerEgg: 30, minEggs: 1, maxEggs: 1000000, awningTone: 'green' },
   { id: 'golden-poultry-store', name: 'Golden Crest Poultry Traders', pricePerEgg: 35, minEggs: 1, maxEggs: 1000000, awningTone: 'orange' },
-  { id: 'rich-traders', name: 'Rich Crown Wholesale Eggs', pricePerEgg: 40, minEggs: 1, maxEggs: 1000000, awningTone: 'teal' },
+  { id: 'rich-traders', name: 'Rich Traders', pricePerEgg: 40, minEggs: 1, maxEggs: 1000000, awningTone: 'teal' },
 ];
 
 export function sellEggsAndWithdrawMarket(

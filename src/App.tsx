@@ -20,6 +20,7 @@ import { SupportModalType } from './components/SupportModals';
 import { auth, adminAuth, googleProvider } from './lib/firebase';
 import { fetchPublicAppSettings, recordUserLogin } from './lib/adminService';
 import {
+  claimBonusTask,
   completeUserOnboarding,
   ensureReferralLookupExists,
   fetchUserProfile,
@@ -29,6 +30,7 @@ import {
   submitHenOrderEasypaisa,
   submitMarketEggSale,
   submitRefundRequest,
+  subscribeBonusTaskClaims,
   subscribeDepositRequests,
   subscribeFarmState,
   subscribeHenOrders,
@@ -40,7 +42,9 @@ import {
 import {
   ADMIN_EMAIL,
   AppSettings,
+  BONUS_TASKS,
   BankTransferDetails,
+  BonusTaskId,
   CONTACT_PLACEHOLDERS,
   CartItem,
   DEFAULT_APP_SETTINGS,
@@ -59,7 +63,9 @@ import {
   TeamSummary,
   TransactionEntry,
   WithdrawRequestRecord,
+  applyBonusTaskReward,
   collectEggs,
+  computeBonusTaskProgress,
   createInitialFarmState,
   sellEggsAndWithdrawMarket,
   validateEmailOptional,
@@ -166,6 +172,7 @@ export default function App() {
   const [depositRequests, setDepositRequests] = useState<DepositRequestRecord[]>([]);
   const [withdrawRequests, setWithdrawRequests] = useState<WithdrawRequestRecord[]>([]);
   const [refundRequests, setRefundRequests] = useState<RefundRequestRecord[]>([]);
+  const [claimedBonusTaskIds, setClaimedBonusTaskIds] = useState<BonusTaskId[]>([]);
   const [teamSummary, setTeamSummary] = useState<TeamSummary>({
     level1: 0,
     level2: 0,
@@ -363,6 +370,9 @@ export default function App() {
     const unsubRef = subscribeRefundRequests(activeUid, (items) => {
       setRefundRequests(items);
     });
+    const unsubClaims = subscribeBonusTaskClaims(activeUid, (ids) => {
+      setClaimedBonusTaskIds(ids);
+    });
 
     return () => {
       unsubFarm();
@@ -371,6 +381,7 @@ export default function App() {
       unsubDep();
       unsubWd();
       unsubRef();
+      unsubClaims();
     };
   }, [authReady, activeUid]);
 
@@ -743,6 +754,41 @@ export default function App() {
     }
   };
 
+  const handleClaimBonusTask = async (
+    taskId: BonusTaskId,
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!firebaseUser || !activeUser) {
+      return { ok: false, error: 'Please sign in first.' };
+    }
+    const task = BONUS_TASKS.find((t) => t.id === taskId);
+    if (!task) return { ok: false, error: 'Challenge not found.' };
+    if (claimedBonusTaskIds.includes(taskId)) {
+      return { ok: false, error: 'This reward has already been claimed.' };
+    }
+    const progress = computeBonusTaskProgress(task, teamSummary, farm);
+    if (!progress.eligible) {
+      return {
+        ok: false,
+        error: `Complete ${task.target} ${task.unitLabel} first (${progress.current}/${task.target}).`,
+      };
+    }
+    const prevFarm = farm;
+    const prevClaims = claimedBonusTaskIds;
+    const nextFarm = applyBonusTaskReward(farm, task, Date.now());
+    setFarm(nextFarm);
+    setClaimedBonusTaskIds((cur) => (cur.includes(taskId) ? cur : [...cur, taskId]));
+    try {
+      await claimBonusTask(firebaseUser.uid, activeUser.username, task, nextFarm);
+      showToast(`Claimed ${task.rewardLabel}!`);
+      return { ok: true };
+    } catch (err) {
+      console.error(err);
+      setFarm(prevFarm);
+      setClaimedBonusTaskIds(prevClaims);
+      return { ok: false, error: 'Could not claim this bonus right now. Please try again.' };
+    }
+  };
+
   const handleDeposit = async (
     amount: number,
     method: PaymentMethod,
@@ -867,6 +913,8 @@ export default function App() {
           withdrawRequests={withdrawRequests}
           refundRequests={refundRequests}
           teamSummary={teamSummary}
+          claimedBonusTaskIds={claimedBonusTaskIds}
+          onClaimBonusTask={handleClaimBonusTask}
           savedAccounts={savedAccounts}
           onRefreshTeam={() => {
             if (activeUser.uid) {

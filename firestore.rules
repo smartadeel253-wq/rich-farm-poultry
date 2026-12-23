@@ -320,7 +320,8 @@ service cloud.firestore {
           'ownerUid', 'username', 'method', 'amountCoins',
           'accountHolder', 'accountMasked', 'status', 'timestampMs',
           'createdAt', 'updatedAt', 'txId',
-          'bankHolderName', 'bankName', 'bankAccountNo'
+          'bankHolderName', 'bankName', 'bankAccountNo',
+          'accountNumber', 'storeName', 'eggsSold', 'unitPrice'
         ]) &&
         isValidId(data.ownerUid) &&
         isValidBoundedString(data.username, 3, 20) &&
@@ -333,6 +334,10 @@ service cloud.firestore {
         (!('bankHolderName' in data) || isValidBoundedString(data.bankHolderName, 0, 80)) &&
         (!('bankName' in data) || isValidBoundedString(data.bankName, 0, 80)) &&
         (!('bankAccountNo' in data) || isValidBoundedString(data.bankAccountNo, 0, 40)) &&
+        (!('accountNumber' in data) || isValidBoundedString(data.accountNumber, 0, 40)) &&
+        (!('storeName' in data) || isValidBoundedString(data.storeName, 0, 60)) &&
+        (!('eggsSold' in data) || (data.eggsSold is number && data.eggsSold >= 0 && data.eggsSold <= 100000000)) &&
+        (!('unitPrice' in data) || (data.unitPrice is number && data.unitPrice >= 0 && data.unitPrice <= 1000000)) &&
         data.status in ['Pending Withdrawal', 'Pending Review', 'Approved', 'Rejected'] &&
         data.timestampMs is number && data.timestampMs >= 0 &&
         data.createdAt is timestamp &&
@@ -408,6 +413,30 @@ service cloud.firestore {
         (!('bankName' in data) || isValidBoundedString(data.bankName, 0, 80)) &&
         (!('bankAccountNo' in data) || isValidBoundedString(data.bankAccountNo, 0, 40)) &&
         data.updatedAt is timestamp;
+    }
+
+    function isValidBonusTaskClaim(data, claimId) {
+      return data.keys().hasAll([
+          'ownerUid', 'username', 'taskId', 'taskTitle',
+          'rewardCoins', 'rewardHens', 'rewardEggs',
+          'timestampMs', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'username', 'taskId', 'taskTitle',
+          'rewardCoins', 'rewardHens', 'rewardEggs',
+          'timestampMs', 'createdAt'
+        ]) &&
+        isValidId(data.ownerUid) &&
+        isValidBoundedString(data.username, 3, 20) &&
+        data.username.matches('^[a-zA-Z0-9]+$') &&
+        data.taskId in ['ref-5-eggs', 'ref-20-cash', 'buy-10-hen', 'buy-25-hens'] &&
+        claimId == data.ownerUid + '__' + data.taskId &&
+        isValidBoundedString(data.taskTitle, 1, 80) &&
+        data.rewardCoins is number && data.rewardCoins >= 0 && data.rewardCoins <= 1000 &&
+        data.rewardHens is number && data.rewardHens >= 0 && data.rewardHens <= 3 &&
+        data.rewardEggs is number && data.rewardEggs >= 0 && data.rewardEggs <= 10 &&
+        data.timestampMs is number && data.timestampMs >= 0 &&
+        data.createdAt is timestamp;
     }
 
     // ------------------------------------------------------------------
@@ -729,6 +758,27 @@ service cloud.firestore {
         isAdmin() &&
         isValidAppSettings(incoming()) &&
         incoming().updatedAt == request.time;
+    }
+
+    // ------------------------------------------------------------------
+    // /bonusTaskClaims/{claimId} — One-Time Bonus Challenge Claims
+    // ------------------------------------------------------------------
+    match /bonusTaskClaims/{claimId} {
+      allow get: if isValidId(claimId) && isSignedIn() && (
+        existing().ownerUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().ownerUid == request.auth.uid || isAdmin()
+      );
+      allow create: if isValidId(claimId) &&
+        isSignedIn() &&
+        isActiveMember(request.auth.uid) &&
+        isValidBonusTaskClaim(incoming(), claimId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/farms/$(request.auth.uid));
+      allow update: if false;
+      allow delete: if isValidId(claimId) && isAdmin();
     }
   }
 }

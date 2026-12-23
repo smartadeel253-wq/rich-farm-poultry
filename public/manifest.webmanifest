@@ -1,0 +1,33 @@
+{
+  "id": "/",
+  "name": "Rich Poultry Farm",
+  "short_name": "RichPoultry",
+  "description": "Manage Farmi Hens, collect daily eggs, sell to egg markets, and track your team earnings.",
+  "theme_color": "#005953",
+  "background_color": "#fff5db",
+  "display": "standalone",
+  "orientation": "portrait",
+  "scope": "/",
+  "start_url": "/",
+  "prefer_related_applications": false,
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

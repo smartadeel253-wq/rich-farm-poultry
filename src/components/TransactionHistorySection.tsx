@@ -287,8 +287,11 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
             { label: 'Type', value: 'Egg Sale Payout Request' },
             { label: 'Status', value: w.status },
             { label: 'Date & Time', value: fmtDateTime(w.timestampMs) },
+            ...(w.storeName ? [{ label: 'Store / Buyer', value: w.storeName }] : []),
+            ...(w.eggsSold && w.eggsSold > 0 ? [{ label: 'Eggs Sold', value: `${w.eggsSold} egg(s)` }] : []),
+            ...(w.unitPrice ? [{ label: 'Price per Egg', value: `Rs. ${w.unitPrice}.00` }] : []),
             { label: 'Amount', value: `Rs. ${w.amountCoins}.00` },
-            { label: 'Method', value: w.method },
+            { label: 'Method', value: w.method === 'Easypaisa (Coming Soon)' ? 'Easypaisa' : w.method },
             {
               label: w.method === 'Bank Transfer' || w.bankName ? 'Bank Holder Name' : 'Account Holder Name',
               value: w.bankHolderName || w.accountHolder || '—',
@@ -296,7 +299,7 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
             ...(w.bankName ? [{ label: 'Bank Name', value: w.bankName }] : []),
             {
               label: w.method === 'Bank Transfer' || w.bankName ? 'Bank Account Number' : 'Account Number / Ref',
-              value: w.bankAccountNo || w.accountMasked || '—',
+              value: w.bankAccountNo || w.accountNumber || w.accountMasked || '—',
             },
             { label: 'Linked TX ID', value: w.txId || '—' },
           ],

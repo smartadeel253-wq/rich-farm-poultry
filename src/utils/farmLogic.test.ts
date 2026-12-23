@@ -4,10 +4,13 @@ import {
   addDemoDeposit,
   addToCart,
   ADMIN_EMAIL,
+  applyBonusTaskReward,
+  BONUS_TASKS,
   buildReferralUrl,
   buyHen,
   claimDailyBonus,
   collectEggs,
+  computeBonusTaskProgress,
   computeDueEggsFromCycle,
   computeLocalDigest,
   computeReferralBonuses,
@@ -28,6 +31,7 @@ import {
   getCartTotals,
   getEffectiveEggYield,
   getTotalHens,
+  getValidReferralCount,
   normalizeWhatsappDigits,
   ONE_DAY_MS,
   PAKISTAN_TOP_BANKS,
@@ -361,7 +365,7 @@ test('EGG_MARKET_STORES defines exactly 4 seller stock options (25, 30, 35, 40)'
     [25, 30, 35, 40],
   );
   assert.equal(EGG_MARKET_STORES[0].name, 'Fresh Valley Eggs');
-  assert.equal(EGG_MARKET_STORES[3].name, 'Rich Crown Wholesale Eggs');
+  assert.equal(EGG_MARKET_STORES[3].name, 'Rich Traders');
   assert.equal(EGG_MARKET_STORES.some((s) => /alpha|chief|\bpak\b/i.test(s.name)), false);
 });
 
@@ -510,4 +514,42 @@ test('validateProfileFullName, validateEmailOptional, and isSyntheticAuthEmail w
   assert.equal(isSyntheticAuthEmail('wa923001234567@users.richpoultryfarm.com'), true);
   assert.equal(isSyntheticAuthEmail('uid@richpoultryfarm.com'), true);
   assert.equal(isSyntheticAuthEmail('farmer@gmail.com'), false);
+});
+
+test('BONUS_TASKS calculates valid referral progress (20 -> Rs. 1000) and flock reward (10 hens -> 1 free hen)', () => {
+  const ref20 = BONUS_TASKS.find((t) => t.id === 'ref-20-cash')!;
+  const buy10 = BONUS_TASKS.find((t) => t.id === 'buy-10-hen')!;
+  assert.equal(ref20.rewardCoins, 1000);
+  assert.equal(buy10.rewardHens, 1);
+  assert.equal(buy10.rewardEggs, 1);
+
+  const members = Array.from({ length: 22 }, (_, i) => ({
+    id: `m-${i}`,
+    memberUsername: `User${i}`,
+    level: (i === 21 ? 2 : 1) as 1 | 2 | 3,
+    createdAtMs: 1000,
+    totalHensPurchased: i < 20 ? 1 : 0, // 20 valid L1, 1 unpaid L1, 1 L2
+  }));
+  const team = { level1: 21, level2: 1, level3: 0, totalBonusEggs: 40, members };
+  assert.equal(getValidReferralCount(team), 20);
+
+  const baseFarm = createInitialFarmState(1000);
+  const pRef = computeBonusTaskProgress(ref20, team, baseFarm);
+  assert.equal(pRef.current, 20);
+  assert.equal(pRef.pct, 100);
+  assert.equal(pRef.eligible, true);
+
+  const rewardedCash = applyBonusTaskReward(baseFarm, ref20, 5000);
+  assert.equal(rewardedCash.coins, 1000);
+  assert.equal(rewardedCash.totalEarnedCoins, 1000);
+
+  const tenHenFarm = {
+    ...baseFarm,
+    ownedHens: { ...baseFarm.ownedHens, 'classic-white': 10 },
+  };
+  const pFlock = computeBonusTaskProgress(buy10, team, tenHenFarm);
+  assert.equal(pFlock.eligible, true);
+  const rewardedHen = applyBonusTaskReward(tenHenFarm, buy10, 6000);
+  assert.equal(getTotalHens(rewardedHen), 11);
+  assert.equal(rewardedHen.eggBasket, 1);
 });

@@ -216,6 +216,31 @@ async function startServer() {
     }
   });
 
+  // Canonical 301 alias redirects (preserving query parameters like ?ref=...)
+  const aliasRedirects: Record<string, string> = {
+    '/home': '/',
+    '/index.html': '/',
+    '/login': '/user/login',
+    '/signin': '/user/login',
+    '/user': '/user/login',
+    '/register': '/user/register',
+    '/signup': '/user/register',
+    '/dashboard': '/user/dashboard',
+  };
+  app.use((req: Request, res: Response, next) => {
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      const normalizedPath = req.path.length > 1 ? req.path.replace(/\/+$/, '').toLowerCase() : req.path;
+      const target = aliasRedirects[normalizedPath];
+      if (target) {
+        const qIdx = req.originalUrl.indexOf('?');
+        const query = qIdx >= 0 ? req.originalUrl.slice(qIdx) : '';
+        res.redirect(301, `${target}${query}`);
+        return;
+      }
+    }
+    next();
+  });
+
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

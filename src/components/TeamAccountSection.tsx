@@ -20,8 +20,13 @@ import {
   Eye,
   EyeOff,
   Loader2,
+  Trophy,
+  Gift,
+  Bird,
 } from 'lucide-react';
 import {
+  BONUS_TASKS,
+  BonusTaskId,
   FarmState,
   FarmUserAccount,
   REFERRAL_L1_EGGS_PER_HEN,
@@ -31,16 +36,22 @@ import {
   TeamMemberRecord,
   TeamSummary,
   buildReferralUrl,
+  computeBonusTaskProgress,
   getActiveReferralOrigin,
   getTotalHens,
+  getValidReferralCount,
   isSyntheticAuthEmail,
 } from '../utils/farmLogic';
 import { copyTextWithFallback } from '../utils/storage';
 
 interface TeamSectionProps {
   user: FarmUserAccount;
+  farm: FarmState;
   teamSummary: TeamSummary;
+  claimedBonusTaskIds?: BonusTaskId[];
+  onClaimBonusTask?: (taskId: BonusTaskId) => Promise<{ ok: boolean; error?: string }>;
   onRefreshTeam: () => void;
+  onGoBuyHens?: () => void;
   onOpenWhatsAppChannel: () => void;
 }
 
@@ -93,12 +104,19 @@ const MemberPurchaseList: React.FC<{ member: TeamMemberRecord }> = ({ member }) 
 
 export const TeamSection: React.FC<TeamSectionProps> = ({
   user,
+  farm,
   teamSummary,
+  claimedBonusTaskIds = [],
+  onClaimBonusTask,
   onRefreshTeam,
+  onGoBuyHens,
   onOpenWhatsAppChannel,
 }) => {
   const [copied, setCopied] = useState(false);
   const [expandedMemberId, setExpandedMemberId] = useState<string | null>(null);
+  const [claimingTaskId, setClaimingTaskId] = useState<BonusTaskId | null>(null);
+  const [taskFeedback, setTaskFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
+  const validReferrals = useMemo(() => getValidReferralCount(teamSummary), [teamSummary]);
   const inviteUrl = buildReferralUrl(user.referralCode, getActiveReferralOrigin());
   const shareUrl = `https://wa.me/?text=${encodeURIComponent(
     `Join Rich Poultry Farm (${SITE_DOMAIN}) using my invite link: ${inviteUrl}`,
@@ -232,6 +250,171 @@ export const TeamSection: React.FC<TeamSectionProps> = ({
             {teamSummary.totalBonusEggs || 0}
           </p>
           <p className="text-[10px] text-[#73502c] font-semibold">Total Earned</p>
+        </div>
+      </section>
+
+      {/* Bonus Challenges & Milestone Tasks */}
+      <section
+        className="gold-frame-soft rounded-[26px] p-4 space-y-3"
+        aria-label="Bonus challenges and tasks"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="w-9 h-9 rounded-xl surface-amber border border-[#d49617] flex items-center justify-center text-[#4d2100] shrink-0">
+              <Trophy className="w-5 h-5" />
+            </span>
+            <div>
+              <h3 className="font-display font-black text-base text-[#005953] leading-tight">
+                Bonus Challenges &amp; Rewards
+              </h3>
+              <p className="text-[11px] font-semibold text-[#6c4820]">
+                Valid referrals: <strong>{validReferrals}</strong> (must buy at least 1 hen) · Active hens:{' '}
+                <strong>{getTotalHens(farm)}</strong>
+              </p>
+            </div>
+          </div>
+          <span className="rounded-full bg-[#fff1cc] border border-[#e3b74c] px-2.5 py-0.5 text-[10px] font-extrabold text-[#78350f]">
+            One-Time Claims
+          </span>
+        </div>
+
+        {taskFeedback && (
+          <p
+            role={taskFeedback.tone === 'error' ? 'alert' : 'status'}
+            className={`rounded-xl px-3 py-2 text-xs font-bold ${
+              taskFeedback.tone === 'success'
+                ? 'bg-[#e6f9ec] text-[#14532d] border border-[#80d694]'
+                : 'bg-[#fff0ec] text-[#8f2410] border border-[#e0705a]'
+            }`}
+          >
+            {taskFeedback.text}
+          </p>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {BONUS_TASKS.map((task) => {
+            const progress = computeBonusTaskProgress(task, teamSummary, farm);
+            const claimed = claimedBonusTaskIds.includes(task.id);
+            const isReferral = task.category === 'referral';
+            const Icon = task.rewardCoins > 0 ? Gift : isReferral ? Egg : Bird;
+
+            return (
+              <article
+                key={task.id}
+                className={`rounded-2xl p-3 border-2 flex flex-col justify-between gap-2.5 ${
+                  claimed
+                    ? 'bg-[#e9fbf0] border-[#80d694]'
+                    : progress.eligible
+                      ? 'bg-[#fff8d6] border-[#e6a817]'
+                      : 'bg-[#fffdf7] border-[#e5c17d]'
+                }`}
+              >
+                <div className="space-y-1.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                          claimed
+                            ? 'bg-[#22c55e] text-white'
+                            : task.rewardCoins > 0
+                              ? 'surface-teal text-[#ffe27a]'
+                              : 'surface-amber text-[#4d2100]'
+                        }`}
+                      >
+                        <Icon className="w-4 h-4" />
+                      </span>
+                      <h4 className="font-display font-black text-xs text-[#004f4a] leading-snug">
+                        {task.title}
+                      </h4>
+                    </div>
+                    <span className="rounded-full surface-teal border border-[#f2c33d] px-2 py-0.5 text-[10px] font-extrabold text-white whitespace-nowrap shrink-0">
+                      {task.rewardLabel}
+                    </span>
+                  </div>
+
+                  <p className="text-[11px] text-[#5c3e1d] leading-snug">{task.description}</p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] font-bold text-[#004f4a] tabular-nums">
+                    <span>
+                      {Math.min(progress.current, progress.target)} / {progress.target} {task.unitLabel}
+                    </span>
+                    <span>{progress.pct}%</span>
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-[#eedcb4] overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        claimed || progress.eligible ? 'bg-[#3aa800]' : 'bg-[#00746d]'
+                      }`}
+                      style={{ width: `${progress.pct}%` }}
+                    />
+                  </div>
+
+                  {claimed ? (
+                    <p className="rounded-full bg-[#dcfce7] border border-[#80d694] py-1.5 text-center text-[11px] font-display font-extrabold text-[#14532d] flex items-center justify-center gap-1">
+                      <Check className="w-3.5 h-3.5" />
+                      Reward Claimed
+                    </p>
+                  ) : progress.eligible && onClaimBonusTask ? (
+                    <button
+                      type="button"
+                      disabled={claimingTaskId === task.id}
+                      onClick={async () => {
+                        setTaskFeedback(null);
+                        setClaimingTaskId(task.id);
+                        try {
+                          const res = await onClaimBonusTask(task.id);
+                          if (res.ok) {
+                            setTaskFeedback({
+                              tone: 'success',
+                              text: `Congratulations! ${task.rewardLabel} has been credited to your account.`,
+                            });
+                          } else {
+                            setTaskFeedback({
+                              tone: 'error',
+                              text: res.error || 'Could not claim reward.',
+                            });
+                          }
+                        } finally {
+                          setClaimingTaskId(null);
+                        }
+                      }}
+                      className="w-full rounded-full surface-lime border-2 border-[#f2c33d] py-1.5 text-xs font-display font-black text-[#0f3800] cursor-pointer flex items-center justify-center gap-1 disabled:opacity-60"
+                    >
+                      {claimingTaskId === task.id ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          Claiming...
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles className="w-3.5 h-3.5" />
+                          Claim {task.rewardLabel}
+                        </>
+                      )}
+                    </button>
+                  ) : isReferral ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleCopy()}
+                      className="w-full rounded-full bg-[#fff3d6] border border-[#d9b25f] py-1.5 text-[11px] font-display font-extrabold text-[#4d2100] cursor-pointer hover:bg-[#ffe8b3]"
+                    >
+                      {progress.target - progress.current} more valid referral(s) needed — Copy Link
+                    </button>
+                  ) : onGoBuyHens ? (
+                    <button
+                      type="button"
+                      onClick={onGoBuyHens}
+                      className="w-full rounded-full bg-[#fff3d6] border border-[#d9b25f] py-1.5 text-[11px] font-display font-extrabold text-[#4d2100] cursor-pointer hover:bg-[#ffe8b3]"
+                    >
+                      {progress.target - progress.current} more hen(s) needed — Buy Hens
+                    </button>
+                  ) : null}
+                </div>
+              </article>
+            );
+          })}
         </div>
       </section>
 

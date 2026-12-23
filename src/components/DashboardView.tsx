@@ -24,6 +24,7 @@ import {
 import {
   AppSettings,
   BankTransferDetails,
+  BonusTaskId,
   CartItem,
   DepositRequestRecord,
   FARMI_HEN_PLAN,
@@ -51,6 +52,9 @@ import { BuyCartSection } from './BuyCartSection';
 import { SellStoresSection } from './SellStoresSection';
 import { TransactionHistorySection } from './TransactionHistorySection';
 import { SupportModals, SupportModalType } from './SupportModals';
+import { usePWAInstall } from '../hooks/usePWAInstall';
+
+const DEFAULT_FARMER_AVATAR = '/src/assets/images/farmer_profile_avatar_1798009707276.jpg';
 
 export type DashboardTab =
   | 'overview'
@@ -71,6 +75,8 @@ interface DashboardViewProps {
   withdrawRequests: WithdrawRequestRecord[];
   refundRequests?: RefundRequestRecord[];
   teamSummary: TeamSummary;
+  claimedBonusTaskIds?: BonusTaskId[];
+  onClaimBonusTask?: (taskId: BonusTaskId) => Promise<{ ok: boolean; error?: string }>;
   savedAccounts: SavedDeviceAccount[];
   onRefreshTeam: () => void;
   onSubmitDirectOrder: (
@@ -173,6 +179,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   withdrawRequests,
   refundRequests = [],
   teamSummary,
+  claimedBonusTaskIds = [],
+  onClaimBonusTask,
   savedAccounts,
   onRefreshTeam,
   onSubmitDirectOrder,
@@ -197,6 +205,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [supportModal, setSupportModal] = useState<SupportModalType>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [planDetailsOpen, setPlanDetailsOpen] = useState(false);
+  const [avatarFailed, setAvatarFailed] = useState(false);
+  const pwa = usePWAInstall();
   const [dismissedNotifIds, setDismissedNotifIds] = useState<string[]>(() =>
     loadDismissedNotifIds(user.uid || ''),
   );
@@ -339,10 +349,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               aria-label="Open profile information"
               className="farm-card-cream rounded-[22px] p-3.5 sm:p-4 flex items-center gap-3.5 text-left cursor-pointer active:scale-[0.99] transition-transform hover:brightness-[0.99] w-full"
             >
-              <div className="w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-full gold-frame p-[3px] shrink-0 overflow-hidden">
-                <div className="w-full h-full rounded-full surface-teal flex items-center justify-center text-[#ffe68a]">
-                  <User className="w-9 h-9" strokeWidth={2.2} />
-                </div>
+              <div className="w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-full gold-frame p-[3px] shrink-0 overflow-hidden bg-[#005953]">
+                {!avatarFailed ? (
+                  <img
+                    src={DEFAULT_FARMER_AVATAR}
+                    alt={`${user.fullName || user.username} profile avatar`}
+                    referrerPolicy="no-referrer"
+                    onError={() => setAvatarFailed(true)}
+                    className="w-full h-full rounded-full object-cover object-top"
+                  />
+                ) : (
+                  <div className="w-full h-full rounded-full surface-teal flex items-center justify-center text-[#ffe68a]">
+                    <User className="w-9 h-9" strokeWidth={2.2} />
+                  </div>
+                )}
               </div>
               <span className="h-14 w-[2px] bg-[#e3b74c] rounded-full shrink-0" aria-hidden="true" />
               <div className="flex-1 min-w-0">
@@ -496,7 +516,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   { label: 'Join Channel', icon: Megaphone, onClick: onOpenWhatsAppChannel, tone: 'text-[#d97706]' },
                   { label: 'Join Group', icon: Users, onClick: () => setSupportModal('group'), tone: 'text-[#00746d]' },
                   { label: 'CEO Admin', icon: Award, onClick: () => setSupportModal('ceo'), tone: 'text-[#b77900]' },
-                  { label: 'App Install', icon: Download, onClick: () => setSupportModal('install'), tone: 'text-[#00746d]' },
+                  {
+                    label: pwa.isInstalled ? 'App Installed' : 'Install App',
+                    icon: Download,
+                    onClick: () => {
+                      if (pwa.isInstallable) {
+                        void pwa.promptInstall().then((outcome) => {
+                          if (outcome === 'dismissed') {
+                            setSupportModal('install');
+                          }
+                        });
+                      } else {
+                        setSupportModal('install');
+                      }
+                    },
+                    tone: 'text-[#00746d]',
+                  },
                   { label: 'Certificates', icon: ShieldCheck, onClick: () => setSupportModal('certificates'), tone: 'text-[#c97e00]' },
                 ].map((tile) => {
                   const Icon = tile.icon;
@@ -838,8 +873,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         {activeTab === 'team' && (
           <TeamSection
             user={user}
+            farm={farm}
             teamSummary={teamSummary}
+            claimedBonusTaskIds={claimedBonusTaskIds}
+            onClaimBonusTask={onClaimBonusTask}
             onRefreshTeam={onRefreshTeam}
+            onGoBuyHens={() => selectTab('buy')}
             onOpenWhatsAppChannel={onOpenWhatsAppChannel}
           />
         )}
