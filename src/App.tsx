@@ -1,10 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
+  EmailAuthProvider,
   onAuthStateChanged,
+  reauthenticateWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updatePassword,
   updateProfile,
   User,
 } from 'firebase/auth';
@@ -14,7 +17,7 @@ import { DashboardView } from './components/DashboardView';
 import { AdminDashboardView } from './components/AdminDashboardView';
 import { WhatsAppChannelModal } from './components/WhatsAppChannelModal';
 import { SupportModalType } from './components/SupportModals';
-import { auth, googleProvider } from './lib/firebase';
+import { auth, adminAuth, googleProvider } from './lib/firebase';
 import { fetchPublicAppSettings, recordUserLogin } from './lib/adminService';
 import {
   completeUserOnboarding,
@@ -25,12 +28,15 @@ import {
   submitDepositRequest,
   submitHenOrderEasypaisa,
   submitMarketEggSale,
+  submitRefundRequest,
   submitWithdrawRequest,
   subscribeDepositRequests,
   subscribeFarmState,
   subscribeHenOrders,
+  subscribeRefundRequests,
   subscribeTransactions,
   subscribeWithdrawRequests,
+  updateUserProfileInfo,
 } from './lib/farmService';
 import {
   ADMIN_EMAIL,
@@ -47,17 +53,22 @@ import {
   MIN_DEPOSIT_COINS,
   MarketPayoutMethod,
   PaymentMethod,
+  RefundRequestRecord,
   SITE_NAME,
   SITE_URL,
   SavedDeviceAccount,
   TeamSummary,
+  TransactionEntry,
   WithdrawRequestRecord,
   collectEggs,
   createInitialFarmState,
   requestPendingWithdrawal,
   sellEggsAndWithdrawMarket,
+  validateEmailOptional,
   validateFullName,
   validatePassword,
+  validateProfileFullName,
+  validateUsername,
   validateWhatsApp,
   whatsappToAuthEmail,
 } from './utils/farmLogic';
@@ -141,9 +152,12 @@ export default function App() {
   });
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [adminFirebaseUser, setAdminFirebaseUser] = useState<User | null>(null);
   const [activeUser, setActiveUser] = useState<FarmUserAccount | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [adminAuthBusy, setAdminAuthBusy] = useState(false);
+  const [adminAuthError, setAdminAuthError] = useState<string | null>(null);
 
   const [savedAccounts, setSavedAccounts] = useState<SavedDeviceAccount[]>(() =>
     loadSavedDeviceAccounts(),
@@ -153,10 +167,12 @@ export default function App() {
   const [henOrders, setHenOrders] = useState<HenOrderRecord[]>([]);
   const [depositRequests, setDepositRequests] = useState<DepositRequestRecord[]>([]);
   const [withdrawRequests, setWithdrawRequests] = useState<WithdrawRequestRecord[]>([]);
+  const [refundRequests, setRefundRequests] = useState<RefundRequestRecord[]>([]);
   const [teamSummary, setTeamSummary] = useState<TeamSummary>({
     level1: 0,
     level2: 0,
     level3: 0,
+    totalBonusEggs: 0,
     members: [],
   });
 
@@ -250,7 +266,8 @@ export default function App() {
         setActiveUser(null);
         setDepositRequests([]);
         setWithdrawRequests([]);
-        setTeamSummary({ level1: 0, level2: 0, level3: 0, members: [] });
+        setRefundRequests([]);
+        setTeamSummary({ level1: 0, level2: 0, level3: 0, totalBonusEggs: 0, members: [] });
         setAuthReady(true);
         return;
       }
@@ -264,14 +281,17 @@ export default function App() {
         const profile = await fetchUserProfile(user.uid);
         if (profile) {
           setActiveUser(profile);
-          upsertSavedDeviceAccount(profile.username, profile.usernameKey);
+          upsertSavedDeviceAccount(profile.username, profile.usernameKey, Date.now(), {
+            whatsapp: profile.whatsapp,
+            email: profile.email,
+          });
           setSavedAccounts(loadSavedDeviceAccounts());
           void ensureReferralLookupExists(profile);
           void refreshTeam(user.uid);
           if (justSignedInRef.current) {
             const trig = justSignedInRef.current;
             justSignedInRef.current = null;
-            void recordUserLogin(user.uid);
+            void recordUserLogin(user.uid, profile.username, profile.whatsapp);
             if (routeFromPath() !== 'admin') {
               navigate('dashboard');
               setWaPopup({ open: true, trigger: trig });
@@ -291,6 +311,14 @@ export default function App() {
     return unsub;
   }, [navigate, refreshTeam, showToast]);
 
+  // Separate Admin Auth session so owner stays logged into both /admin and main website simultaneously
+  useEffect(() => {
+    const unsub = onAuthStateChanged(adminAuth, (user) => {
+      setAdminFirebaseUser(user);
+    });
+    return unsub;
+  }, []);
+
   // Load non-PII public platform settings once per session
   const [appSettings, setAppSettings] = useState<AppSettings>({ ...DEFAULT_APP_SETTINGS });
   useEffect(() => {
@@ -298,8 +326,8 @@ export default function App() {
   }, []);
 
   const isVerifiedAdmin = Boolean(
-    firebaseUser?.emailVerified &&
-      firebaseUser.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase(),
+    adminFirebaseUser?.emailVerified &&
+      adminFirebaseUser.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase(),
   );
 
   // Redirect unauthenticated dashboard visits
@@ -334,6 +362,9 @@ export default function App() {
     const unsubWd = subscribeWithdrawRequests(activeUid, (items) => {
       setWithdrawRequests(items);
     });
+    const unsubRef = subscribeRefundRequests(activeUid, (items) => {
+      setRefundRequests(items);
+    });
 
     return () => {
       unsubFarm();
@@ -341,6 +372,7 @@ export default function App() {
       unsubOrders();
       unsubDep();
       unsubWd();
+      unsubRef();
     };
   }, [authReady, activeUid]);
 
@@ -405,7 +437,10 @@ export default function App() {
       setActiveUser(profile);
       clearPendingReferralCode();
       setReferralCodeParam(null);
-      upsertSavedDeviceAccount(profile.username, profile.usernameKey);
+      upsertSavedDeviceAccount(profile.username, profile.usernameKey, Date.now(), {
+        whatsapp: profile.whatsapp,
+        email: profile.email,
+      });
       setSavedAccounts(loadSavedDeviceAccounts());
       void refreshTeam(cred.user.uid);
       navigate('dashboard');
@@ -461,6 +496,104 @@ export default function App() {
     showToast('Saved account removed from this device.');
   };
 
+  const handleUpdateProfileInfo = async (payload: {
+    fullName: string;
+    username: string;
+    email: string;
+    whatsapp: string;
+  }): Promise<{ ok: boolean; error?: string }> => {
+    if (!firebaseUser || !activeUser) {
+      return { ok: false, error: 'Please sign in first.' };
+    }
+    const nameCheck = validateProfileFullName(payload.fullName);
+    if (!nameCheck.valid) return { ok: false, error: nameCheck.error };
+
+    const trimmedUsername = payload.username.trim().replace(/\s+/g, ' ');
+    let finalUsername = activeUser.username;
+    if (trimmedUsername !== activeUser.username.trim().replace(/\s+/g, ' ')) {
+      const usernameCheck = validateUsername(payload.username);
+      if (!usernameCheck.valid) return { ok: false, error: usernameCheck.error };
+      finalUsername = usernameCheck.normalized;
+    }
+
+    const emailCheck = validateEmailOptional(payload.email);
+    if (!emailCheck.valid) return { ok: false, error: emailCheck.error };
+
+    const phoneCheck = validateWhatsApp(payload.whatsapp);
+    if (!phoneCheck.valid) return { ok: false, error: phoneCheck.error };
+
+    try {
+      const updated = await updateUserProfileInfo(firebaseUser.uid, {
+        fullName: nameCheck.normalized,
+        username: finalUsername,
+        email: emailCheck.normalized,
+        whatsapp: phoneCheck.normalized,
+      });
+      try {
+        await updateProfile(firebaseUser, { displayName: updated.fullName });
+      } catch {
+        // Non-blocking Auth displayName sync.
+      }
+      setActiveUser((prev) => (prev ? { ...prev, ...updated } : prev));
+      upsertSavedDeviceAccount(updated.username, updated.usernameKey, Date.now(), {
+        whatsapp: updated.whatsapp,
+        email: updated.email,
+      });
+      setSavedAccounts(loadSavedDeviceAccounts());
+      showToast('Profile information updated.');
+      return { ok: true };
+    } catch (err) {
+      console.error(err);
+      return { ok: false, error: 'Could not update profile right now. Please try again.' };
+    }
+  };
+
+  const handleUpdatePassword = async (
+    newPassword: string,
+    confirmPassword: string,
+    currentPassword?: string,
+  ): Promise<{ ok: boolean; error?: string; requiresReauth?: boolean }> => {
+    if (!firebaseUser || !auth.currentUser) {
+      return { ok: false, error: 'Please sign in first.' };
+    }
+    const pCheck = validatePassword(newPassword);
+    if (!pCheck.valid) return { ok: false, error: pCheck.error };
+    if (newPassword !== confirmPassword) {
+      return { ok: false, error: 'New password and confirm password do not match.' };
+    }
+
+    try {
+      if (currentPassword && auth.currentUser.email) {
+        const cred = EmailAuthProvider.credential(auth.currentUser.email, currentPassword);
+        await reauthenticateWithCredential(auth.currentUser, cred);
+      }
+      await updatePassword(auth.currentUser, newPassword);
+      showToast('Password updated successfully.');
+      return { ok: true };
+    } catch (error) {
+      const code = (error as { code?: string })?.code || '';
+      if (code === 'auth/requires-recent-login') {
+        return {
+          ok: false,
+          requiresReauth: true,
+          error: 'For security, enter your current password below and click Update Password again.',
+        };
+      }
+      if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
+        return {
+          ok: false,
+          requiresReauth: true,
+          error: 'Current password is incorrect. Please check and try again.',
+        };
+      }
+      if (code === 'auth/weak-password') {
+        return { ok: false, error: 'Password must be at least 6 characters long.' };
+      }
+      console.error(error);
+      return { ok: false, error: 'Could not update password right now. Please try again.' };
+    }
+  };
+
   const handleLogout = async () => {
     setWaPopup({ open: false, trigger: 'manual' });
     await signOut(auth);
@@ -506,6 +639,7 @@ export default function App() {
     item: CartItem,
     trxReference: string,
     screenshotLabel: string,
+    proofData?: { dataUrl: string; fileName: string; mimeType: string } | null,
   ): Promise<{ ok: boolean; error?: string; orderId?: string }> => {
     if (!firebaseUser || !activeUser) {
       return { ok: false, error: 'Please sign in first.' };
@@ -517,6 +651,7 @@ export default function App() {
         [item],
         trxReference,
         screenshotLabel,
+        proofData,
       );
       setCart([]);
       showToast('Order submitted! Status: Pending Easypaisa Verification.');
@@ -524,6 +659,23 @@ export default function App() {
     } catch (err) {
       console.error(err);
       return { ok: false, error: 'Could not submit EasyPaisa order. Please retry.' };
+    }
+  };
+
+  const handleSubmitRefundRequest = async (
+    tx: TransactionEntry,
+    reason: string,
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!firebaseUser || !activeUser) {
+      return { ok: false, error: 'Please sign in first.' };
+    }
+    try {
+      await submitRefundRequest(firebaseUser.uid, activeUser.username, tx, reason);
+      showToast('Refund request submitted for admin approval.');
+      return { ok: true };
+    } catch (err) {
+      console.error(err);
+      return { ok: false, error: 'Could not submit refund request. Please try again.' };
     }
   };
 
@@ -758,19 +910,23 @@ export default function App() {
           henOrders={henOrders}
           depositRequests={depositRequests}
           withdrawRequests={withdrawRequests}
+          refundRequests={refundRequests}
           teamSummary={teamSummary}
           savedAccounts={savedAccounts}
           onRefreshTeam={() => {
             if (activeUser.uid) {
               void refreshTeam(activeUser.uid);
-              showToast('Team count refreshed.');
+              showToast('Team details refreshed.');
             }
           }}
           onSubmitDirectOrder={handleSubmitDirectOrder}
+          onSubmitRefundRequest={handleSubmitRefundRequest}
           onCollectEggs={handleCollectEggs}
           onSubmitMarketEggSale={handleSubmitMarketEggSale}
           onDeposit={handleDeposit}
           onWithdraw={handleWithdraw}
+          onUpdateProfileInfo={handleUpdateProfileInfo}
+          onUpdatePassword={handleUpdatePassword}
           onRemoveSavedAccount={handleRemoveSavedAccount}
           onLogout={() => void handleLogout()}
           onBackHome={() => navigate('home')}
@@ -783,31 +939,32 @@ export default function App() {
 
       {route === 'admin' && (
         <AdminDashboardView
-          firebaseEmail={firebaseUser?.email || null}
+          firebaseEmail={adminFirebaseUser?.email || null}
           isVerifiedAdmin={isVerifiedAdmin}
-          authBusy={authBusy}
-          authError={authError}
+          authBusy={adminAuthBusy}
+          authError={adminAuthError}
           onAdminGoogleSignIn={async () => {
-            setAuthBusy(true);
-            setAuthError(null);
+            setAdminAuthBusy(true);
+            setAdminAuthError(null);
             try {
-              await signInWithPopup(auth, googleProvider);
+              await signInWithPopup(adminAuth, googleProvider);
             } catch (error) {
               const code = (error as { code?: string })?.code || '';
               if (code === 'auth/popup-closed-by-user') {
-                setAuthError('Sign-in window was closed. Please try again.');
+                setAdminAuthError('Sign-in window was closed. Please try again.');
               } else if (code === 'auth/popup-blocked') {
-                setAuthError('Popup was blocked by your browser. Please allow popups and retry.');
+                setAdminAuthError('Popup was blocked by your browser. Please allow popups and retry.');
               } else {
-                setAuthError('Admin Google sign-in failed. Please try again.');
+                setAdminAuthError('Admin Google sign-in failed. Please try again.');
               }
             } finally {
-              setAuthBusy(false);
+              setAdminAuthBusy(false);
             }
           }}
           onLogout={() => {
-            void handleLogout();
-            navigate('admin');
+            void signOut(adminAuth).then(() => {
+              showToast('Signed out of Admin Control (your main user session stays active).');
+            });
           }}
           onBackApp={() => navigate(activeUser ? 'dashboard' : 'home')}
           onSettingsSaved={(next) => setAppSettings(next)}

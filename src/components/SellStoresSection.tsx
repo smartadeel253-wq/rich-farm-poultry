@@ -121,7 +121,7 @@ export const SellStoresSection: React.FC<SellStoresSectionProps> = ({
 
   const numericQty = Math.max(0, Math.floor(Number(eggQty) || 0));
   const receiveAmount = numericQty * selectedStore.pricePerEgg;
-  const { dueEggs, remainingMs } = computeDueEggsFromCycle(farm, dailyEggsPerHen, Date.now());
+  const { collectableEggs, remainingMs } = computeDueEggsFromCycle(farm, dailyEggsPerHen, Date.now());
 
   // Empty state (Screenshot 5 from previous turn) when no hens AND no eggs exist
   if (totalHens === 0 && farm.eggBasket === 0) {
@@ -266,11 +266,11 @@ export const SellStoresSection: React.FC<SellStoresSectionProps> = ({
       {step === 'market' && farm.eggBasket === 0 && totalHens > 0 && (
         <div className="farm-card-teal rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-white">
           <span className="text-xs font-semibold tabular-nums">
-            {dueEggs > 0
-              ? `Basket empty · ${dueEggs} egg(s) ready to collect`
-              : `0 Eggs Due · Next egg in ${formatCycleCountdown(remainingMs)}`}
+            {collectableEggs > 0
+              ? `Basket empty · ${collectableEggs} egg(s) ready to collect`
+              : `Next egg ready in ${formatCycleCountdown(remainingMs)}`}
           </span>
-          {dueEggs > 0 && (
+          {collectableEggs > 0 && (
             <button
               type="button"
               onClick={onCollectEggs}

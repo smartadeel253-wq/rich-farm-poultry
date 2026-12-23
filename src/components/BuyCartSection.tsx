@@ -24,6 +24,12 @@ import {
 import { EggCrestIcon } from './BrandMark';
 import { BankTransferLogo, EasyPaisaLogo } from './PaymentBrandIcons';
 
+interface ProofUploadPayload {
+  dataUrl: string;
+  fileName: string;
+  mimeType: string;
+}
+
 interface BuyCartSectionProps {
   farm: FarmState;
   cart: CartItem[];
@@ -33,8 +39,51 @@ interface BuyCartSectionProps {
     item: CartItem,
     trxReference: string,
     screenshotLabel: string,
+    proofData?: ProofUploadPayload | null,
   ) => Promise<{ ok: boolean; error?: string; orderId?: string }>;
   onOpenHistory: () => void;
+}
+
+async function compressPaymentImage(file: File): Promise<ProofUploadPayload | null> {
+  if (!file.type.startsWith('image/')) return null;
+  const rawDataUrl = await new Promise<string | null>((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+    reader.onerror = () => resolve(null);
+    reader.readAsDataURL(file);
+  });
+  if (!rawDataUrl) return null;
+  if (rawDataUrl.length <= 600000) {
+    return { dataUrl: rawDataUrl, fileName: file.name, mimeType: file.type || 'image/jpeg' };
+  }
+
+  const img = await new Promise<HTMLImageElement | null>((resolve) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => resolve(null);
+    el.src = rawDataUrl;
+  });
+  if (!img) return null;
+
+  const attempts: Array<{ maxW: number; quality: number }> = [
+    { maxW: 1280, quality: 0.72 },
+    { maxW: 960, quality: 0.58 },
+    { maxW: 720, quality: 0.45 },
+  ];
+  for (const { maxW, quality } of attempts) {
+    const scale = Math.min(1, maxW / Math.max(1, img.width));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(img.width * scale));
+    canvas.height = Math.max(1, Math.round(img.height * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) break;
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const out = canvas.toDataURL('image/jpeg', quality);
+    if (out.length <= 650000) {
+      return { dataUrl: out, fileName: file.name, mimeType: 'image/jpeg' };
+    }
+  }
+  return null;
 }
 
 const EasyPaisaBadge: React.FC<{ size?: 'sm' | 'md' }> = ({ size = 'md' }) => (
@@ -52,6 +101,7 @@ export const BuyCartSection: React.FC<BuyCartSectionProps> = ({
   const [trxId, setTrxId] = useState('');
   const [screenshotName, setScreenshotName] = useState('');
   const [screenshotPreview, setScreenshotPreview] = useState<string | null>(null);
+  const [proofPayload, setProofPayload] = useState<ProofUploadPayload | null>(null);
   const [copiedField, setCopiedField] = useState<
     'name' | 'number' | 'bankHolder' | 'bankName' | 'bankAccountNo' | null
   >(null);
@@ -60,6 +110,8 @@ export const BuyCartSection: React.FC<BuyCartSectionProps> = ({
   const [lastOrderId, setLastOrderId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const henUnitPrice = appSettings?.henPriceRs ?? FARMI_HEN_PLAN.priceRs;
+  const referRate = appSettings?.referEggsBonus ?? FARMI_HEN_PLAN.referEggs;
   const easyPaisaName =
     appSettings?.easyPaisaAccountName?.trim() || EASYPAISA_PLACEHOLDER.accountName;
   const easyPaisaNumber =
@@ -67,7 +119,7 @@ export const BuyCartSection: React.FC<BuyCartSectionProps> = ({
   const hasBankInfo = Boolean(
     appSettings?.bankAccountNo?.trim() || appSettings?.bankName?.trim() || appSettings?.bankHolderName?.trim(),
   );
-  const totalAmount = quantity * (appSettings?.henPriceRs ?? FARMI_HEN_PLAN.priceRs);
+  const totalAmount = quantity * henUnitPrice;
   const pendingOrdersCount = henOrders.filter(
     (o) => o.status === 'Pending Easypaisa Verification',
   ).length;
@@ -75,7 +127,7 @@ export const BuyCartSection: React.FC<BuyCartSectionProps> = ({
   const setQtySafe = (val: number) => {
     const clean = Math.floor(val);
     if (!Number.isFinite(clean)) return;
-    setQuantity(Math.min(100, Math.max(1, clean)));
+    setQuantity(Math.max(1, clean));
   };
 
   const handleCopy = async (
@@ -91,21 +143,19 @@ export const BuyCartSection: React.FC<BuyCartSectionProps> = ({
     window.setTimeout(() => setCopiedField(null), 1800);
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setScreenshotName(file.name);
     setError(null);
-    if (file.type.startsWith('image/')) {
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === 'string') {
-          setScreenshotPreview(reader.result);
-        }
-      };
-      reader.readAsDataURL(file);
+    const compressed = await compressPaymentImage(file);
+    if (compressed) {
+      setProofPayload(compressed);
+      setScreenshotPreview(compressed.dataUrl);
     } else {
+      setProofPayload(null);
       setScreenshotPreview(null);
+      setError('Could not process image. Please upload a smaller JPG or PNG screenshot.');
     }
   };
 
@@ -116,7 +166,7 @@ export const BuyCartSection: React.FC<BuyCartSectionProps> = ({
       setError('Please enter your EasyPaisa Transaction ID.');
       return;
     }
-    if (!screenshotName) {
+    if (!screenshotName || !proofPayload) {
       setError('Please upload your payment screenshot before submitting.');
       return;
     }
@@ -125,12 +175,12 @@ export const BuyCartSection: React.FC<BuyCartSectionProps> = ({
       const orderItem: CartItem = {
         breedId: FARMI_HEN_PLAN.breedId,
         name: FARMI_HEN_PLAN.name,
-        unitPrice: appSettings?.henPriceRs ?? FARMI_HEN_PLAN.priceRs,
+        unitPrice: henUnitPrice,
         qty: quantity,
         imageUrl: FARMI_HEN_PLAN.imageUrl,
       };
       const shotMeta = `img:${screenshotName.slice(0, 19)}`;
-      const res = await onSubmitDirectOrder(orderItem, trxId.trim(), shotMeta);
+      const res = await onSubmitDirectOrder(orderItem, trxId.trim(), shotMeta, proofPayload);
       if (!res.ok) {
         setError(res.error || 'Could not submit payment request. Please try again.');
         return;
@@ -139,6 +189,7 @@ export const BuyCartSection: React.FC<BuyCartSectionProps> = ({
       setTrxId('');
       setScreenshotName('');
       setScreenshotPreview(null);
+      setProofPayload(null);
       setQuantity(1);
       setStep('plan');
     } finally {
@@ -215,7 +266,7 @@ export const BuyCartSection: React.FC<BuyCartSectionProps> = ({
                 <div className="min-w-0 flex-1 w-full text-center">
                   <p className="text-[11px] font-bold text-[#6c4820] leading-none mb-1">Hen Price</p>
                   <span className="inline-block w-full rounded-full surface-teal text-white font-display font-extrabold text-xs py-1 px-2 tabular-nums whitespace-nowrap">
-                    Rs. {FARMI_HEN_PLAN.priceRs}
+                    Rs. {henUnitPrice}
                   </span>
                 </div>
               </div>
@@ -227,7 +278,7 @@ export const BuyCartSection: React.FC<BuyCartSectionProps> = ({
                 <div className="min-w-0 flex-1 w-full text-center">
                   <p className="text-[11px] font-bold text-[#6c4820] leading-none mb-1">Daily Egg</p>
                   <span className="inline-block w-full rounded-full surface-teal text-white font-display font-extrabold text-xs py-1 px-2 tabular-nums whitespace-nowrap">
-                    {FARMI_HEN_PLAN.dailyEggs} Egg
+                    {appSettings?.dailyEggsPerHen ?? FARMI_HEN_PLAN.dailyEggs} Egg
                   </span>
                 </div>
               </div>
@@ -239,7 +290,7 @@ export const BuyCartSection: React.FC<BuyCartSectionProps> = ({
                 <div className="min-w-0 flex-1 w-full text-center">
                   <p className="text-[11px] font-bold text-[#6c4820] leading-none mb-1">Refer Egg</p>
                   <span className="inline-block w-full rounded-full surface-teal text-white font-display font-extrabold text-xs py-1 px-2 tabular-nums whitespace-nowrap">
-                    {FARMI_HEN_PLAN.referEggs} Eggs
+                    L1: {referRate} · L2: 1
                   </span>
                 </div>
               </div>
@@ -307,7 +358,7 @@ export const BuyCartSection: React.FC<BuyCartSectionProps> = ({
             </div>
             <div className="mt-1 rounded-full surface-teal border border-[#f2c33d] px-4 py-0.5">
               <span className="text-xs font-display font-extrabold text-white tabular-nums">
-                {FARMI_HEN_PLAN.priceRs} Rs per hen
+                {henUnitPrice} Rs per hen
               </span>
             </div>
           </div>
@@ -332,11 +383,10 @@ export const BuyCartSection: React.FC<BuyCartSectionProps> = ({
               <input
                 type="number"
                 min={1}
-                max={100}
                 aria-label="Hen quantity"
                 value={quantity}
                 onChange={(e) => setQtySafe(Number(e.target.value))}
-                className="w-24 h-11 rounded-xl bg-[#fff8e8] border-2 border-[#e3b74c] text-center font-display font-black text-xl text-[#004f4a] tabular-nums outline-none"
+                className="w-28 h-11 rounded-xl bg-[#fff8e8] border-2 border-[#e3b74c] text-center font-display font-black text-xl text-[#004f4a] tabular-nums outline-none"
               />
               <button
                 type="button"
@@ -640,7 +690,7 @@ export const BuyCartSection: React.FC<BuyCartSectionProps> = ({
                 ref={fileInputRef}
                 type="file"
                 accept="image/*"
-                onChange={handleFileChange}
+                onChange={(e) => void handleFileChange(e)}
                 className="sr-only"
                 aria-label="Upload payment screenshot"
               />

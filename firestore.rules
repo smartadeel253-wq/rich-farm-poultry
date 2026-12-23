@@ -69,20 +69,21 @@ service cloud.firestore {
           'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'uid', 'username', 'usernameKey', 'whatsapp', 'email',
+          'uid', 'fullName', 'username', 'usernameKey', 'whatsapp', 'email',
           'referralCode', 'referredByCode', 'referredByUid',
           'createdAt', 'updatedAt', 'lastLoginAt', 'loginCount',
           'accountStatus', 'statusNote'
         ]) &&
         data.uid is string && data.uid == request.auth.uid &&
         isValidId(data.uid) &&
+        (!('fullName' in data) || (isValidBoundedString(data.fullName, 0, 40) && data.fullName.matches("^[a-zA-Z0-9 .'\\-]*$"))) &&
         isValidBoundedString(data.username, 3, 20) &&
         data.username.matches('^[a-zA-Z0-9 ]+$') &&
         isValidBoundedString(data.usernameKey, 3, 20) &&
         data.usernameKey.matches('^[a-z0-9]+$') &&
         isValidBoundedString(data.whatsapp, 7, 25) &&
         data.whatsapp.matches('^[0-9+\\-\\s()]+$') &&
-        isValidBoundedString(data.email, 3, 120) &&
+        isValidBoundedString(data.email, 0, 120) &&
         isValidBoundedString(data.referralCode, 5, 24) &&
         data.referralCode.matches('^[A-Z0-9\\-]+$') &&
         isValidBoundedString(data.referredByCode, 0, 24) &&
@@ -90,7 +91,7 @@ service cloud.firestore {
         data.createdAt is timestamp &&
         data.updatedAt is timestamp &&
         (!('lastLoginAt' in data) || data.lastLoginAt is timestamp) &&
-        (!('loginCount' in data) || (data.loginCount is int && data.loginCount >= 0 && data.loginCount <= 1000000)) &&
+        (!('loginCount' in data) || (data.loginCount is int && data.loginCount >= 0 && data.loginCount <= 10000000)) &&
         (!('accountStatus' in data) || data.accountStatus in ['active', 'suspended', 'blocked']) &&
         (!('statusNote' in data) || isValidBoundedString(data.statusNote, 0, 160));
     }
@@ -123,7 +124,9 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'referrerUid', 'memberUid', 'memberUsername',
-          'referralCode', 'level', 'createdAt'
+          'referralCode', 'level', 'createdAt',
+          'parentUid', 'parentUsername',
+          'totalHensPurchased', 'totalSpentRs', 'bonusEggsGenerated', 'purchases'
         ]) &&
         isValidId(data.referrerUid) &&
         data.memberUid is string && data.memberUid == request.auth.uid &&
@@ -134,6 +137,12 @@ service cloud.firestore {
         isValidBoundedString(data.referralCode, 5, 24) &&
         data.referralCode.matches('^[A-Z0-9\\-]+$') &&
         data.level is int && data.level in [1, 2, 3] &&
+        (!('parentUid' in data) || isValidOptionalUid(data.parentUid)) &&
+        (!('parentUsername' in data) || isValidBoundedString(data.parentUsername, 0, 24)) &&
+        (!('totalHensPurchased' in data) || (data.totalHensPurchased is number && data.totalHensPurchased >= 0 && data.totalHensPurchased <= 100000000)) &&
+        (!('totalSpentRs' in data) || (data.totalSpentRs is number && data.totalSpentRs >= 0 && data.totalSpentRs <= 1000000000)) &&
+        (!('bonusEggsGenerated' in data) || (data.bonusEggsGenerated is number && data.bonusEggsGenerated >= 0 && data.bonusEggsGenerated <= 100000000)) &&
+        (!('purchases' in data) || (data.purchases is list && data.purchases.size() <= 20)) &&
         data.createdAt is timestamp;
     }
 
@@ -141,10 +150,10 @@ service cloud.firestore {
       return hens is map &&
         hens.keys().hasAll(['classic-white', 'golden-layer', 'brahma-queen', 'alpha-royal']) &&
         hens.keys().hasOnly(['classic-white', 'golden-layer', 'brahma-queen', 'alpha-royal']) &&
-        hens['classic-white'] is int && hens['classic-white'] >= 0 && hens['classic-white'] <= 10000 &&
-        hens['golden-layer'] is int && hens['golden-layer'] >= 0 && hens['golden-layer'] <= 10000 &&
-        hens['brahma-queen'] is int && hens['brahma-queen'] >= 0 && hens['brahma-queen'] <= 10000 &&
-        hens['alpha-royal'] is int && hens['alpha-royal'] >= 0 && hens['alpha-royal'] <= 10000;
+        hens['classic-white'] is int && hens['classic-white'] >= 0 && hens['classic-white'] <= 100000000 &&
+        hens['golden-layer'] is int && hens['golden-layer'] >= 0 && hens['golden-layer'] <= 100000000 &&
+        hens['brahma-queen'] is int && hens['brahma-queen'] >= 0 && hens['brahma-queen'] <= 100000000 &&
+        hens['alpha-royal'] is int && hens['alpha-royal'] >= 0 && hens['alpha-royal'] <= 100000000;
     }
 
     function isValidFarmState(data, uid) {
@@ -162,18 +171,18 @@ service cloud.firestore {
         ]) &&
         data.ownerUid is string && data.ownerUid == uid &&
         isValidId(data.ownerUid) &&
-        data.coins is number && data.coins >= 0 && data.coins <= 100000000 &&
-        (!('withdrawableCoins' in data) || (data.withdrawableCoins is number && data.withdrawableCoins >= 0 && data.withdrawableCoins <= 100000000)) &&
-        data.eggBasket is number && data.eggBasket >= 0 && data.eggBasket <= 1000000 &&
-        data.pendingEggs is number && data.pendingEggs >= 0 && data.pendingEggs <= 1000000 &&
-        data.totalEggsCollected is number && data.totalEggsCollected >= 0 && data.totalEggsCollected <= 10000000 &&
-        (!('referralEggsEarned' in data) || (data.referralEggsEarned is number && data.referralEggsEarned >= 0 && data.referralEggsEarned <= 10000000)) &&
-        data.totalEarnedCoins is number && data.totalEarnedCoins >= 0 && data.totalEarnedCoins <= 100000000 &&
-        data.totalWithdrawnCoins is number && data.totalWithdrawnCoins >= 0 && data.totalWithdrawnCoins <= 100000000 &&
-        data.pendingWithdrawCoins is number && data.pendingWithdrawCoins >= 0 && data.pendingWithdrawCoins <= 100000000 &&
+        data.coins is number && data.coins >= 0 && data.coins <= 1000000000 &&
+        (!('withdrawableCoins' in data) || (data.withdrawableCoins is number && data.withdrawableCoins >= 0 && data.withdrawableCoins <= 1000000000)) &&
+        data.eggBasket is number && data.eggBasket >= 0 && data.eggBasket <= 100000000 &&
+        data.pendingEggs is number && data.pendingEggs >= 0 && data.pendingEggs <= 100000000 &&
+        data.totalEggsCollected is number && data.totalEggsCollected >= 0 && data.totalEggsCollected <= 1000000000 &&
+        (!('referralEggsEarned' in data) || (data.referralEggsEarned is number && data.referralEggsEarned >= 0 && data.referralEggsEarned <= 1000000000)) &&
+        data.totalEarnedCoins is number && data.totalEarnedCoins >= 0 && data.totalEarnedCoins <= 1000000000 &&
+        data.totalWithdrawnCoins is number && data.totalWithdrawnCoins >= 0 && data.totalWithdrawnCoins <= 1000000000 &&
+        data.pendingWithdrawCoins is number && data.pendingWithdrawCoins >= 0 && data.pendingWithdrawCoins <= 1000000000 &&
         data.happiness is number && data.happiness >= 0 && data.happiness <= 100 &&
-        data.feedCount is number && data.feedCount >= 0 && data.feedCount <= 1000000 &&
-        data.waterRefreshes is number && data.waterRefreshes >= 0 && data.waterRefreshes <= 1000000 &&
+        data.feedCount is number && data.feedCount >= 0 && data.feedCount <= 10000000 &&
+        data.waterRefreshes is number && data.waterRefreshes >= 0 && data.waterRefreshes <= 10000000 &&
         isValidOwnedHens(data.ownedHens) &&
         data.lastCollectedAt is number && data.lastCollectedAt >= 0 &&
         data.lastFedAt is number && data.lastFedAt >= 0 &&
@@ -188,20 +197,38 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'ownerUid', 'type', 'title', 'detail', 'amountCoins',
-          'eggs', 'method', 'status', 'timestampMs', 'createdAt'
+          'eggs', 'method', 'status', 'timestampMs', 'createdAt',
+          'orderId', 'requestId', 'proofId', 'refundId', 'refundStatus',
+          'unitPrice', 'qty', 'storeName', 'trxReference',
+          'accountHolder', 'accountMasked', 'bankHolderName', 'bankName', 'bankAccountNo'
         ]) &&
         data.ownerUid is string && data.ownerUid == uid &&
         data.type in ['buy', 'sell', 'deposit', 'withdraw', 'feed', 'bonus', 'collect'] &&
         isValidBoundedString(data.title, 1, 80) &&
         isValidBoundedString(data.detail, 1, 200) &&
-        data.amountCoins is number && data.amountCoins >= -1000000 && data.amountCoins <= 1000000 &&
-        data.eggs is number && data.eggs >= -100000 && data.eggs <= 100000 &&
+        data.amountCoins is number && data.amountCoins >= -1000000000 && data.amountCoins <= 1000000000 &&
+        data.eggs is number && data.eggs >= -100000000 && data.eggs <= 100000000 &&
         isValidBoundedString(data.method, 0, 40) &&
         data.status in [
           'Completed', 'Pending Review', 'Pending Withdrawal',
           'Pending Integration', 'Pending Easypaisa Verification',
-          'Approved', 'Paid', 'Rejected', 'Cancelled'
+          'Approved', 'Paid', 'Rejected', 'Cancelled',
+          'Refund Requested', 'Refunded', 'Refund Rejected'
         ] &&
+        (!('orderId' in data) || isValidBoundedString(data.orderId, 0, 128)) &&
+        (!('requestId' in data) || isValidBoundedString(data.requestId, 0, 128)) &&
+        (!('proofId' in data) || isValidBoundedString(data.proofId, 0, 128)) &&
+        (!('refundId' in data) || isValidBoundedString(data.refundId, 0, 128)) &&
+        (!('refundStatus' in data) || data.refundStatus in ['none', 'Pending', 'Approved', 'Rejected']) &&
+        (!('unitPrice' in data) || (data.unitPrice is number && data.unitPrice >= 0 && data.unitPrice <= 10000000)) &&
+        (!('qty' in data) || (data.qty is number && data.qty >= 0 && data.qty <= 100000000)) &&
+        (!('storeName' in data) || isValidBoundedString(data.storeName, 0, 60)) &&
+        (!('trxReference' in data) || isValidBoundedString(data.trxReference, 0, 64)) &&
+        (!('accountHolder' in data) || isValidBoundedString(data.accountHolder, 0, 80)) &&
+        (!('accountMasked' in data) || isValidBoundedString(data.accountMasked, 0, 32)) &&
+        (!('bankHolderName' in data) || isValidBoundedString(data.bankHolderName, 0, 80)) &&
+        (!('bankName' in data) || isValidBoundedString(data.bankName, 0, 80)) &&
+        (!('bankAccountNo' in data) || isValidBoundedString(data.bankAccountNo, 0, 40)) &&
         data.timestampMs is number && data.timestampMs >= 0 &&
         data.createdAt is timestamp;
     }
@@ -215,22 +242,46 @@ service cloud.firestore {
         data.keys().hasOnly([
           'ownerUid', 'username', 'items', 'totalQty', 'totalAmount',
           'paymentMethod', 'trxReference', 'mobileHint', 'status',
-          'timestampMs', 'createdAt', 'updatedAt'
+          'timestampMs', 'createdAt', 'updatedAt', 'txId', 'proofId'
         ]) &&
         isValidId(data.ownerUid) &&
         isValidBoundedString(data.username, 3, 20) &&
         data.username.matches('^[a-zA-Z0-9]+$') &&
         data.items is list && data.items.size() >= 1 && data.items.size() <= 10 &&
         data.items[0] is map &&
-        data.totalQty is number && data.totalQty >= 1 && data.totalQty <= 200 &&
-        data.totalAmount is number && data.totalAmount >= 100 && data.totalAmount <= 200000 &&
+        data.totalQty is number && data.totalQty >= 1 && data.totalQty <= 100000000 &&
+        data.totalAmount is number && data.totalAmount >= 1 && data.totalAmount <= 1000000000 &&
         data.paymentMethod == 'Easypaisa' &&
         isValidBoundedString(data.trxReference, 0, 64) &&
         isValidBoundedString(data.mobileHint, 0, 24) &&
+        (!('txId' in data) || isValidBoundedString(data.txId, 0, 128)) &&
+        (!('proofId' in data) || isValidBoundedString(data.proofId, 0, 128)) &&
         data.status in ['Pending Easypaisa Verification', 'Paid', 'Cancelled'] &&
         data.timestampMs is number && data.timestampMs >= 0 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentProof(data, orderId) {
+      return data.keys().hasAll([
+          'orderId', 'ownerUid', 'username', 'fileName',
+          'mimeType', 'dataUrl', 'timestampMs', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'orderId', 'ownerUid', 'username', 'fileName',
+          'mimeType', 'dataUrl', 'timestampMs', 'createdAt'
+        ]) &&
+        data.orderId == orderId &&
+        isValidId(data.orderId) &&
+        data.ownerUid == request.auth.uid &&
+        isValidId(data.ownerUid) &&
+        isValidBoundedString(data.username, 3, 20) &&
+        isValidBoundedString(data.fileName, 1, 80) &&
+        isValidBoundedString(data.mimeType, 5, 40) &&
+        data.mimeType.matches('^image/.*') &&
+        isValidBoundedString(data.dataUrl, 16, 750000) &&
+        data.timestampMs is number && data.timestampMs >= 0 &&
+        data.createdAt is timestamp;
     }
 
     function isValidDepositRequest(data) {
@@ -242,15 +293,17 @@ service cloud.firestore {
         data.keys().hasOnly([
           'ownerUid', 'username', 'method', 'amountCoins',
           'trxReference', 'note', 'status', 'timestampMs',
-          'createdAt', 'updatedAt'
+          'createdAt', 'updatedAt', 'txId', 'proofId'
         ]) &&
         isValidId(data.ownerUid) &&
         isValidBoundedString(data.username, 3, 20) &&
         data.username.matches('^[a-zA-Z0-9]+$') &&
         data.method in ['Easypaisa (Coming Soon)', 'JazzCash', 'Bank Transfer'] &&
-        data.amountCoins is number && data.amountCoins >= 50 && data.amountCoins <= 10000 &&
+        data.amountCoins is number && data.amountCoins >= 1 && data.amountCoins <= 100000000 &&
         isValidBoundedString(data.trxReference, 0, 64) &&
         isValidBoundedString(data.note, 0, 160) &&
+        (!('txId' in data) || isValidBoundedString(data.txId, 0, 128)) &&
+        (!('proofId' in data) || isValidBoundedString(data.proofId, 0, 128)) &&
         data.status in ['Pending Integration', 'Approved', 'Rejected'] &&
         data.timestampMs is number && data.timestampMs >= 0 &&
         data.createdAt is timestamp &&
@@ -266,16 +319,17 @@ service cloud.firestore {
         data.keys().hasOnly([
           'ownerUid', 'username', 'method', 'amountCoins',
           'accountHolder', 'accountMasked', 'status', 'timestampMs',
-          'createdAt', 'updatedAt',
+          'createdAt', 'updatedAt', 'txId',
           'bankHolderName', 'bankName', 'bankAccountNo'
         ]) &&
         isValidId(data.ownerUid) &&
         isValidBoundedString(data.username, 3, 20) &&
         data.username.matches('^[a-zA-Z0-9]+$') &&
         data.method in ['Easypaisa (Coming Soon)', 'JazzCash', 'Bank Transfer'] &&
-        data.amountCoins is number && data.amountCoins >= 1 && data.amountCoins <= 1000000 &&
+        data.amountCoins is number && data.amountCoins >= 1 && data.amountCoins <= 100000000 &&
         isValidBoundedString(data.accountHolder, 2, 80) &&
         isValidBoundedString(data.accountMasked, 4, 32) &&
+        (!('txId' in data) || isValidBoundedString(data.txId, 0, 128)) &&
         (!('bankHolderName' in data) || isValidBoundedString(data.bankHolderName, 0, 80)) &&
         (!('bankName' in data) || isValidBoundedString(data.bankName, 0, 80)) &&
         (!('bankAccountNo' in data) || isValidBoundedString(data.bankAccountNo, 0, 40)) &&
@@ -283,6 +337,52 @@ service cloud.firestore {
         data.timestampMs is number && data.timestampMs >= 0 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
+    }
+
+    function isValidRefundRequest(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'username', 'txId', 'txTitle',
+          'eggsCount', 'amountCoins', 'reason', 'status',
+          'timestampMs', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'username', 'txId', 'txTitle',
+          'eggsCount', 'amountCoins', 'reason', 'status',
+          'timestampMs', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerUid) &&
+        isValidBoundedString(data.username, 3, 20) &&
+        isValidId(data.txId) &&
+        isValidBoundedString(data.txTitle, 1, 80) &&
+        data.eggsCount is number && data.eggsCount >= 1 && data.eggsCount <= 100000000 &&
+        data.amountCoins is number && data.amountCoins >= 0 && data.amountCoins <= 1000000000 &&
+        isValidBoundedString(data.reason, 0, 200) &&
+        data.status in ['Pending', 'Approved', 'Rejected'] &&
+        data.timestampMs is number && data.timestampMs >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll([
+          'activityType', 'actor', 'username', 'summary',
+          'emailStatus', 'timestampMs', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'activityType', 'actor', 'username', 'userContact',
+          'amountOrQty', 'reference', 'summary',
+          'emailStatus', 'timestampMs', 'createdAt'
+        ]) &&
+        isValidBoundedString(data.activityType, 1, 60) &&
+        data.actor in ['user', 'admin', 'system'] &&
+        isValidBoundedString(data.username, 1, 60) &&
+        (!('userContact' in data) || isValidBoundedString(data.userContact, 0, 120)) &&
+        (!('amountOrQty' in data) || isValidBoundedString(data.amountOrQty, 0, 80)) &&
+        (!('reference' in data) || isValidBoundedString(data.reference, 0, 80)) &&
+        isValidBoundedString(data.summary, 1, 360) &&
+        data.emailStatus in ['sent', 'unconfigured', 'failed'] &&
+        data.timestampMs is number && data.timestampMs >= 0 &&
+        data.createdAt is timestamp;
     }
 
     function isValidAppSettings(data) {
@@ -297,7 +397,7 @@ service cloud.firestore {
           'ceoWhatsappNumber', 'whatsappChannelUrl',
           'bankHolderName', 'bankName', 'bankAccountNo', 'updatedAt'
         ]) &&
-        data.henPriceRs is number && data.henPriceRs >= 50 && data.henPriceRs <= 100000 &&
+        data.henPriceRs is number && data.henPriceRs >= 50 && data.henPriceRs <= 1000000 &&
         data.dailyEggsPerHen is number && data.dailyEggsPerHen >= 0 && data.dailyEggsPerHen <= 50 &&
         data.referEggsBonus is number && data.referEggsBonus >= 0 && data.referEggsBonus <= 50 &&
         isValidBoundedString(data.easyPaisaAccountName, 1, 80) &&
@@ -332,7 +432,7 @@ service cloud.firestore {
             incoming().referredByUid == existing().referredByUid &&
             incoming().updatedAt == request.time &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'whatsapp', 'username', 'usernameKey', 'updatedAt', 'lastLoginAt', 'loginCount'
+              'fullName', 'email', 'whatsapp', 'username', 'usernameKey', 'updatedAt', 'lastLoginAt', 'loginCount'
             ])) ||
           (isAdmin() &&
             incoming().uid == existing().uid &&
@@ -359,7 +459,7 @@ service cloud.firestore {
     }
 
     // ------------------------------------------------------------------
-    // /teamEdges/{edgeId} — Verified referral network edges
+    // /teamEdges/{edgeId} — Verified referral network edges + purchase stats
     // ------------------------------------------------------------------
     match /teamEdges/{edgeId} {
       allow get: if isValidId(edgeId) && isSignedIn() && (
@@ -385,6 +485,11 @@ service cloud.firestore {
           (incoming().level == 3 &&
             get(/databases/$(database)/documents/referrals/$(incoming().referralCode)).data.uplineL3Uid == incoming().referrerUid)
         );
+      allow update: if isValidId(edgeId) &&
+        isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'totalHensPurchased', 'totalSpentRs', 'bonusEggsGenerated', 'purchases'
+        ]);
       allow delete: if isValidId(edgeId) && isAdmin();
     }
 
@@ -419,7 +524,7 @@ service cloud.firestore {
             isActiveMember(uid) &&
             incoming().totalEarnedCoins >= existing().totalEarnedCoins &&
             incoming().totalWithdrawnCoins >= existing().totalWithdrawnCoins &&
-            incoming().coins <= existing().coins + 10000 &&
+            incoming().coins <= existing().coins + 1000000 &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'coins', 'withdrawableCoins', 'eggBasket', 'pendingEggs', 'totalEggsCollected',
               'totalEarnedCoins', 'totalWithdrawnCoins', 'pendingWithdrawCoins',
@@ -430,7 +535,7 @@ service cloud.firestore {
         );
       allow delete: if isValidId(uid) && isAdmin();
 
-      // Master Gate: Immutable Transaction Ledger Subcollection
+      // Master Gate: Transaction Ledger Subcollection (syncable by Admin + owner refund mark)
       match /transactions/{txId} {
         allow get: if isValidId(uid) && isValidId(txId) && (isOwner(uid) || isAdmin());
         allow list: if isSignedIn() && (request.auth.uid == uid || isAdmin());
@@ -439,12 +544,35 @@ service cloud.firestore {
           isValidFarmTransaction(incoming(), uid) &&
           incoming().createdAt == request.time &&
           existsAfter(/databases/$(database)/documents/farms/$(uid));
+        allow update: if isValidId(uid) && isValidId(txId) &&
+          (
+            (isAdmin() &&
+              incoming().ownerUid == existing().ownerUid &&
+              incoming().createdAt == existing().createdAt &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'detail', 'eggs', 'amountCoins', 'refundStatus', 'refundId'
+              ]) &&
+              incoming().status in [
+                'Completed', 'Pending Review', 'Pending Withdrawal',
+                'Pending Integration', 'Pending Easypaisa Verification',
+                'Approved', 'Paid', 'Rejected', 'Cancelled',
+                'Refund Requested', 'Refunded', 'Refund Rejected'
+              ]) ||
+            (isOwner(uid) &&
+              isActiveMember(uid) &&
+              existing().type == 'sell' &&
+              incoming().status == 'Refund Requested' &&
+              incoming().refundStatus == 'Pending' &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'refundId', 'refundStatus'
+              ]))
+          );
         allow delete: if isValidId(uid) && isValidId(txId) && isAdmin();
       }
     }
 
     // ------------------------------------------------------------------
-    // /henOrders/{orderId} — Cart Checkout Orders (Easypaisa Placeholder)
+    // /henOrders/{orderId} — Cart Checkout Orders (Unlimited Qty)
     // ------------------------------------------------------------------
     match /henOrders/{orderId} {
       allow get: if isValidId(orderId) && isSignedIn() && (
@@ -474,7 +602,23 @@ service cloud.firestore {
     }
 
     // ------------------------------------------------------------------
-    // /depositRequests/{requestId} — Easypaisa Integration Placeholder
+    // /paymentProofs/{orderId} — Uploaded Payment Screenshots
+    // ------------------------------------------------------------------
+    match /paymentProofs/{orderId} {
+      allow get: if isValidId(orderId) && isSignedIn() && (
+        existing().ownerUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isAdmin();
+      allow create: if isValidId(orderId) &&
+        isSignedIn() &&
+        isActiveMember(request.auth.uid) &&
+        isValidPaymentProof(incoming(), orderId) &&
+        incoming().createdAt == request.time;
+      allow delete: if isValidId(orderId) && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // /depositRequests/{requestId} — Persistent Deposit Requests
     // ------------------------------------------------------------------
     match /depositRequests/{requestId} {
       allow get: if isValidId(requestId) && isSignedIn() && (
@@ -503,7 +647,7 @@ service cloud.firestore {
     }
 
     // ------------------------------------------------------------------
-    // /withdrawRequests/{requestId} — Persistent Pending Withdrawals
+    // /withdrawRequests/{requestId} — Persistent Withdrawals (No Min Limit)
     // ------------------------------------------------------------------
     match /withdrawRequests/{requestId} {
       allow get: if isValidId(requestId) && isSignedIn() && (
@@ -532,6 +676,48 @@ service cloud.firestore {
         existing().status in ['Pending Withdrawal', 'Pending Review'] &&
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
       allow delete: if isValidId(requestId) && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // /refundRequests/{refundId} — Egg Sale Refund Requests
+    // ------------------------------------------------------------------
+    match /refundRequests/{refundId} {
+      allow get: if isValidId(refundId) && isSignedIn() && (
+        existing().ownerUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().ownerUid == request.auth.uid || isAdmin()
+      );
+      allow create: if isValidId(refundId) &&
+        isSignedIn() &&
+        isActiveMember(request.auth.uid) &&
+        isValidRefundRequest(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().status == 'Pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(refundId) &&
+        isValidRefundRequest(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isAdmin() &&
+        existing().status == 'Pending' &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isValidId(refundId) && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // /adminActivityLogs/{logId} — Admin Notification & Audit Feed
+    // ------------------------------------------------------------------
+    match /adminActivityLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) &&
+        isSignedIn() &&
+        isValidActivityLog(incoming()) &&
+        incoming().createdAt == request.time;
+      allow delete: if isValidId(logId) && isAdmin();
     }
 
     // ------------------------------------------------------------------

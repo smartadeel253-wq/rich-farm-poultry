@@ -32,8 +32,10 @@ import {
   HenOrderRecord,
   MarketPayoutMethod,
   PaymentMethod,
+  RefundRequestRecord,
   SavedDeviceAccount,
   TeamSummary,
+  TransactionEntry,
   WithdrawRequestRecord,
   buildReferralUrl,
   computeDueEggsFromCycle,
@@ -41,7 +43,7 @@ import {
   getActiveReferralOrigin,
   getTotalHens,
 } from '../utils/farmLogic';
-import { copyTextWithFallback } from '../utils/storage';
+import { copyTextWithFallback, dismissNotifIds, loadDismissedNotifIds } from '../utils/storage';
 import { BrandMark, EggCrestIcon, FarmBarnIcon } from './BrandMark';
 import { WalletSection, WalletSubTab } from './WalletSection';
 import { AccountSection, TeamSection } from './TeamAccountSection';
@@ -67,6 +69,7 @@ interface DashboardViewProps {
   henOrders: HenOrderRecord[];
   depositRequests: DepositRequestRecord[];
   withdrawRequests: WithdrawRequestRecord[];
+  refundRequests?: RefundRequestRecord[];
   teamSummary: TeamSummary;
   savedAccounts: SavedDeviceAccount[];
   onRefreshTeam: () => void;
@@ -74,7 +77,12 @@ interface DashboardViewProps {
     item: CartItem,
     trxReference: string,
     screenshotLabel: string,
+    proofData?: { dataUrl: string; fileName: string; mimeType: string } | null,
   ) => Promise<{ ok: boolean; error?: string; orderId?: string }>;
+  onSubmitRefundRequest?: (
+    tx: TransactionEntry,
+    reason: string,
+  ) => Promise<{ ok: boolean; error?: string }>;
   onCollectEggs: () => void;
   onSubmitMarketEggSale: (
     storeId: string,
@@ -97,6 +105,17 @@ interface DashboardViewProps {
     accountNumber: string,
     bankDetails?: BankTransferDetails,
   ) => Promise<{ ok: boolean; error?: string }>;
+  onUpdateProfileInfo: (payload: {
+    fullName: string;
+    username: string;
+    email: string;
+    whatsapp: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  onUpdatePassword: (
+    newPassword: string,
+    confirmPassword: string,
+    currentPassword?: string,
+  ) => Promise<{ ok: boolean; error?: string; requiresReauth?: boolean }>;
   onRemoveSavedAccount: (usernameKey: string) => void;
   onLogout: () => void;
   onBackHome: () => void;
@@ -159,14 +178,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   henOrders,
   depositRequests,
   withdrawRequests,
+  refundRequests = [],
   teamSummary,
   savedAccounts,
   onRefreshTeam,
   onSubmitDirectOrder,
+  onSubmitRefundRequest,
   onCollectEggs,
   onSubmitMarketEggSale,
   onDeposit,
   onWithdraw,
+  onUpdateProfileInfo,
+  onUpdatePassword,
   onRemoveSavedAccount,
   onLogout,
   onBackHome,
@@ -182,22 +205,52 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [supportModal, setSupportModal] = useState<SupportModalType>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [planDetailsOpen, setPlanDetailsOpen] = useState(false);
+  const [dismissedNotifIds, setDismissedNotifIds] = useState<string[]>(() =>
+    loadDismissedNotifIds(user.uid || ''),
+  );
+
+  useEffect(() => {
+    setDismissedNotifIds(loadDismissedNotifIds(user.uid || ''));
+  }, [user.uid]);
 
   const totalHens = getTotalHens(farm);
   const dailyEggsPerHen = appSettings?.dailyEggsPerHen ?? FARMI_HEN_PLAN.dailyEggs;
-  const { dueEggs: readyEggs, nextDropMs } = computeDueEggsFromCycle(farm, dailyEggsPerHen, nowMs);
+  const { dueEggs: readyEggs, collectableEggs, nextDropMs } = computeDueEggsFromCycle(
+    farm,
+    dailyEggsPerHen,
+    nowMs,
+  );
   const countdown = totalHens > 0 ? formatCycleCountdown(nextDropMs) : '00:00:00';
   const inviteUrl = buildReferralUrl(
     user.referralCode || user.username,
     getActiveReferralOrigin(),
   );
 
+  const dismissedSet = new Set(dismissedNotifIds);
   const pendingHensQty = henOrders
     .filter((o) => o.status === 'Pending Easypaisa Verification')
     .reduce((sum, o) => sum + o.totalQty, 0);
-  const pendingAlerts =
-    henOrders.filter((o) => o.status === 'Pending Easypaisa Verification').length +
-    withdrawRequests.filter((w) => w.status === 'Pending Withdrawal').length;
+  const activeNotifOrders = henOrders.filter(
+    (o) => o.status === 'Pending Easypaisa Verification' && !dismissedSet.has(`ord:${o.id}`),
+  );
+  const activeNotifWds = withdrawRequests.filter(
+    (w) => w.status === 'Pending Withdrawal' && !dismissedSet.has(`wd:${w.id}`),
+  );
+  const pendingAlerts = activeNotifOrders.length + activeNotifWds.length;
+
+  const handleDismissNotif = (id: string) => {
+    const next = dismissNotifIds(user.uid || '', [id]);
+    setDismissedNotifIds(next);
+  };
+
+  const handleDismissAllNotifs = () => {
+    const allIds = [
+      ...activeNotifOrders.map((o) => `ord:${o.id}`),
+      ...activeNotifWds.map((w) => `wd:${w.id}`),
+    ];
+    const next = dismissNotifIds(user.uid || '', allIds);
+    setDismissedNotifIds(next);
+  };
 
   const eggSellTotal = farm.transactions
     .filter((t) => t.type === 'sell')
@@ -288,7 +341,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="space-y-3 md:space-y-4">
             {/* 1 & 2. Welcome Back + Egg Balance Banner (side-by-side on md+) */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <section className="farm-card-cream rounded-[22px] p-3.5 sm:p-4 flex items-center gap-3.5">
+            <button
+              type="button"
+              onClick={() => selectTab('account')}
+              aria-label="Open profile information"
+              className="farm-card-cream rounded-[22px] p-3.5 sm:p-4 flex items-center gap-3.5 text-left cursor-pointer active:scale-[0.99] transition-transform hover:brightness-[0.99] w-full"
+            >
               <div className="w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-full gold-frame p-[3px] shrink-0 overflow-hidden">
                 <div className="w-full h-full rounded-full surface-teal flex items-center justify-center text-[#ffe68a]">
                   <User className="w-9 h-9" strokeWidth={2.2} />
@@ -296,19 +354,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
               <span className="h-14 w-[2px] bg-[#e3b74c] rounded-full shrink-0" aria-hidden="true" />
               <div className="flex-1 min-w-0">
-                <p className="font-display font-extrabold text-[15px] sm:text-base text-[#004f4a] leading-tight">
-                  Welcome Back
-                </p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-display font-extrabold text-[15px] sm:text-base text-[#004f4a] leading-tight">
+                    Welcome Back
+                  </p>
+                  <span className="text-[11px] font-bold text-[#00746d] underline shrink-0">
+                    Profile
+                  </span>
+                </div>
                 <div className="mt-1 inline-block max-w-full rounded-full surface-teal border border-[#f2c33d] px-4 py-1 shadow-xs">
                   <p className="font-display font-black text-base sm:text-lg text-white truncate">
-                    {user.username}
+                    {user.fullName || user.username}
                   </p>
                 </div>
                 <p className="text-xs font-semibold text-[#6c4820] mt-1 truncate">
                   Referred by: {user.referredByCode || 'Direct Member'}
                 </p>
               </div>
-            </section>
+            </button>
 
             {/* 2. Egg Balance Banner */}
             <section className="farm-card-teal rounded-[22px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3">
@@ -418,7 +481,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </span>
                   <button
                     type="button"
-                    onClick={() => (readyEggs > 0 ? onCollectEggs() : selectTab('farm'))}
+                    onClick={() => (collectableEggs > 0 ? onCollectEggs() : selectTab('farm'))}
                     className="rounded-full surface-lime border-2 border-[#f2c33d] px-3.5 py-1.5 font-display font-black text-xs sm:text-[13px] text-[#0f3800] cursor-pointer tabular-nums whitespace-nowrap shadow-xs active:scale-95 transition-transform"
                   >
                     {readyEggs} {readyEggs === 1 ? 'Egg' : 'Eggs'} Due
@@ -521,7 +584,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => openWallet('withdraw')}
+                  onClick={() => selectTab('sell')}
                   className="farm-card-cream rounded-[16px] px-2.5 py-2 flex items-center justify-between gap-1.5 cursor-pointer"
                 >
                   <span className="flex items-center gap-1.5 min-w-0 text-xs font-extrabold text-[#004f4a]">
@@ -627,11 +690,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <div>
                   <button
                     type="button"
-                    disabled={readyEggs === 0}
+                    disabled={collectableEggs === 0}
                     onClick={onCollectEggs}
                     className="rounded-full surface-lime border-2 border-[#f2c33d] px-5 py-1.5 font-display font-black text-sm text-[#0f3800] tabular-nums cursor-pointer disabled:opacity-90 disabled:cursor-default shadow-xs"
                   >
-                    +{readyEggs} {readyEggs === 1 ? 'Egg' : 'Eggs'} Due
+                    {collectableEggs > 0
+                      ? `Collect +${collectableEggs} ${collectableEggs === 1 ? 'Egg' : 'Eggs'}`
+                      : `${readyEggs} ${readyEggs === 1 ? 'Egg' : 'Eggs'} Due`}
                   </button>
                 </div>
               </div>
@@ -713,13 +778,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <span>Plan Term: <strong>{FARMI_HEN_PLAN.durationDays} Days</strong></span>
                         <button
                           type="button"
-                          disabled={readyEggs === 0}
+                          disabled={collectableEggs === 0}
                           onClick={onCollectEggs}
                           className="col-span-2 mt-1 rounded-full surface-teal border border-[#f2c33d] py-1.5 font-display font-extrabold text-white cursor-pointer disabled:opacity-60 disabled:cursor-default"
                         >
-                          {readyEggs > 0
-                            ? `Collect Ready Eggs (+${readyEggs})`
-                            : `0 Eggs Due (${countdown})`}
+                          {collectableEggs > 0
+                            ? `Collect Ready Eggs (+${collectableEggs})`
+                            : `${readyEggs} ${readyEggs === 1 ? 'Egg' : 'Eggs'} Due (${countdown})`}
                         </button>
                       </div>
                     )}
@@ -760,6 +825,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             henOrders={henOrders}
             depositRequests={depositRequests}
             withdrawRequests={withdrawRequests}
+            refundRequests={refundRequests}
+            onSubmitRefundRequest={onSubmitRefundRequest}
           />
         )}
 
@@ -792,6 +859,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             user={user}
             farm={farm}
             savedAccounts={savedAccounts}
+            onUpdateProfileInfo={onUpdateProfileInfo}
+            onUpdatePassword={onUpdatePassword}
             onGoWallet={openWallet}
             onGoTeam={() => selectTab('team')}
             onOpenWhatsAppChannel={onOpenWhatsAppChannel}
@@ -974,8 +1043,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* SUPPORT / CEO ADMIN / NOTIFICATIONS MODALS */}
       <SupportModals
         active={supportModal}
-        henOrders={henOrders}
-        withdrawRequests={withdrawRequests}
+        henOrders={activeNotifOrders}
+        withdrawRequests={activeNotifWds}
+        onDismissNotif={handleDismissNotif}
+        onDismissAllNotifs={handleDismissAllNotifs}
         onClose={() => setSupportModal(null)}
         onOpenChannel={onOpenWhatsAppChannel}
         onGoHistory={() => selectTab('history')}

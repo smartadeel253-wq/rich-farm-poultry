@@ -25,8 +25,14 @@ import {
   PauseCircle,
   Trash2,
   UserCheck,
+  RotateCcw,
+  Mail,
+  Eye,
+  Download,
+  X,
 } from 'lucide-react';
 import {
+  ADMIN_EMAIL,
   AppSettings,
   DEFAULT_APP_SETTINGS,
   DepositRequestRecord,
@@ -35,6 +41,8 @@ import {
   HenBreedId,
   HenOrderRecord,
   PAKISTAN_TOP_BANKS,
+  PaymentProofRecord,
+  RefundRequestRecord,
   SITE_NAME,
   UserAccountStatus,
   WithdrawRequestRecord,
@@ -47,15 +55,25 @@ import {
   adminRemoveUser,
   adminResolveDepositRequest,
   adminResolveHenOrder,
+  adminResolveRefundRequest,
   adminResolveWithdrawRequest,
   adminSetUserAccountStatus,
+  fetchAdminPaymentProof,
   loadAdminSnapshot,
   savePublicAppSettings,
 } from '../lib/adminService';
 import { BrandMark } from './BrandMark';
 import { BankTransferLogo, PaymentBrandIcon } from './PaymentBrandIcons';
 
-type AdminTab = 'users' | 'orders' | 'withdrawals' | 'deposits' | 'referrals' | 'settings';
+type AdminTab =
+  | 'users'
+  | 'orders'
+  | 'withdrawals'
+  | 'deposits'
+  | 'refunds'
+  | 'referrals'
+  | 'activity'
+  | 'settings';
 
 interface AdminDashboardViewProps {
   firebaseEmail: string | null;
@@ -119,6 +137,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [adjNote, setAdjNote] = useState('');
   const [statusNoteByUid, setStatusNoteByUid] = useState<Record<string, string>>({});
   const [confirmRemoveUid, setConfirmRemoveUid] = useState<string | null>(null);
+  const [proofModal, setProofModal] = useState<{
+    open: boolean;
+    loading: boolean;
+    orderLabel: string;
+    proof: PaymentProofRecord | null;
+    error: string | null;
+  }>({ open: false, loading: false, orderLabel: '', proof: null, error: null });
 
   // Editable live settings state
   const [settingsDraft, setSettingsDraft] = useState<AppSettings>({ ...DEFAULT_APP_SETTINGS });
@@ -183,6 +208,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         pendingOrders: 0,
         pendingWithdrawals: 0,
         pendingDeposits: 0,
+        pendingRefunds: 0,
       };
     }
     let hens = 0;
@@ -202,6 +228,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       ).length,
       pendingDeposits: snapshot.depositRequests.filter((d) => d.status === 'Pending Integration')
         .length,
+      pendingRefunds: snapshot.refundRequests.filter((r) => r.status === 'Pending').length,
     };
   }, [snapshot]);
 
@@ -220,8 +247,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     setBusyId(`adj-${uid}`);
     try {
       const currentFarm = snapshot.farmsByUid[uid] || createInitialFarmState();
+      const targetUser = snapshot.users.find((u) => u.uid === uid);
       const nextFarm = await adminAdjustUserFarm({
         uid,
+        username: targetUser?.username,
         currentFarm,
         breedId: adjBreed,
         henDelta,
@@ -263,12 +292,12 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         };
       });
       if (action === 'approve') {
-        const refMsg =
-          result.referrerBonusEggs > 0
-            ? ` + ${result.referrerBonusEggs} referral egg(s) credited to referrer.`
-            : '';
+        const refParts: string[] = [];
+        if (result.referrerBonusEggs > 0) refParts.push(`L1 +${result.referrerBonusEggs} egg(s)`);
+        if (result.masterBonusEggs > 0) refParts.push(`L2 +${result.masterBonusEggs} egg(s)`);
+        const refMsg = refParts.length > 0 ? ` (${refParts.join(', ')})` : '';
         onToast(
-          `Released ${order.totalQty} hen(s) & ${result.starterEggsCredited} starter egg(s) to ${order.username}.${refMsg}`,
+          `Released ${order.totalQty} hen(s) & ${result.starterEggsCredited} starter egg(s) to ${order.username}${refMsg}.`,
         );
       } else {
         onToast(`Order cancelled for ${order.username}.`);
@@ -280,13 +309,73 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     }
   };
 
+  const handleOpenProof = async (order: HenOrderRecord) => {
+    const proofKey = order.proofId || order.id;
+    setProofModal({
+      open: true,
+      loading: true,
+      orderLabel: `${order.username} · Order #${order.id.slice(-6).toUpperCase()}`,
+      proof: null,
+      error: null,
+    });
+    try {
+      const proof = await fetchAdminPaymentProof(proofKey);
+      if (!proof || !proof.dataUrl) {
+        setProofModal((prev) => ({
+          ...prev,
+          loading: false,
+          error: 'No payment screenshot file was stored for this order.',
+        }));
+      } else {
+        setProofModal((prev) => ({ ...prev, loading: false, proof }));
+      }
+    } catch (err) {
+      setProofModal((prev) => ({
+        ...prev,
+        loading: false,
+        error: err instanceof Error ? err.message : 'Could not fetch payment proof.',
+      }));
+    }
+  };
+
+  const handleRefundAction = async (refund: RefundRequestRecord, action: 'approve' | 'reject') => {
+    if (!snapshot) return;
+    setBusyId(refund.id);
+    try {
+      const currentFarm = snapshot.farmsByUid[refund.ownerUid] || createInitialFarmState();
+      const nextFarm = await adminResolveRefundRequest(refund, currentFarm, action);
+      setSnapshot((prev) =>
+        prev
+          ? {
+              ...prev,
+              farmsByUid: { ...prev.farmsByUid, [refund.ownerUid]: nextFarm },
+              refundRequests: prev.refundRequests.map((r) =>
+                r.id === refund.id
+                  ? { ...r, status: action === 'approve' ? 'Approved' : 'Rejected' }
+                  : r,
+              ),
+            }
+          : prev,
+      );
+      onToast(
+        action === 'approve'
+          ? `Refund approved — ${refund.eggsCount} egg(s) restored to ${refund.username}.`
+          : `Refund request declined for ${refund.username}.`,
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Refund update failed.', 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleSetUserStatus = async (user: FarmUserAccount, status: UserAccountStatus) => {
     const uid = user.uid;
     if (!uid) return;
     const note = (statusNoteByUid[uid] || '').trim();
     setBusyId(`st-${uid}`);
     try {
-      await adminSetUserAccountStatus(uid, status, status === 'active' ? '' : note);
+      await adminSetUserAccountStatus(uid, status, status === 'active' ? '' : note, user.username);
       setSnapshot((prev) =>
         prev
           ? {
@@ -330,6 +419,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           henOrders: prev.henOrders.filter((o) => o.ownerUid !== uid),
           depositRequests: prev.depositRequests.filter((d) => d.ownerUid !== uid),
           withdrawRequests: prev.withdrawRequests.filter((w) => w.ownerUid !== uid),
+          refundRequests: prev.refundRequests.filter((r) => r.ownerUid !== uid),
         };
       });
       setConfirmRemoveUid(null);
@@ -500,7 +590,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     { id: 'orders', label: 'Hen Orders', badge: kpis.pendingOrders, icon: ShoppingCart },
     { id: 'withdrawals', label: 'Withdrawals', badge: kpis.pendingWithdrawals, icon: Wallet },
     { id: 'deposits', label: 'Deposits', badge: kpis.pendingDeposits, icon: Banknote },
+    { id: 'refunds', label: 'Refunds', badge: kpis.pendingRefunds, icon: RotateCcw },
     { id: 'referrals', label: 'Referrals & Logins', icon: Share2 },
+    { id: 'activity', label: 'Activity / Email Log', icon: Mail },
     { id: 'settings', label: 'Live Controls', icon: Settings },
   ];
 
@@ -978,6 +1070,15 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           {order.trxReference || '—'} · <strong>Receipt:</strong>{' '}
                           {order.mobileHint || '—'}
                         </p>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void handleOpenProof(order)}
+                            className="inline-flex items-center gap-1 rounded-full surface-teal border border-[#f2c33d] px-3 py-1.5 text-[11px] font-display font-extrabold text-white cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" /> View / Download Proof
+                          </button>
+                        </div>
                         {order.status === 'Pending Easypaisa Verification' && (
                           <div className="grid grid-cols-2 gap-2 pt-1">
                             <button
@@ -1151,6 +1252,69 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               </section>
             )}
 
+            {/* REFUNDS TAB */}
+            {tab === 'refunds' && (
+              <section className="space-y-3">
+                {!snapshot || snapshot.refundRequests.length === 0 ? (
+                  <div className="gold-frame-soft rounded-2xl p-8 text-center text-sm text-[#6c4820]">
+                    No egg-sale refund requests yet.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {snapshot.refundRequests.map((ref) => (
+                      <article key={ref.id} className="gold-frame-soft rounded-[22px] p-4 space-y-2.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <h3 className="font-display font-black text-base text-[#004f4a]">
+                              {ref.username} · {ref.eggsCount} egg(s)
+                            </h3>
+                            <p className="text-xs text-[#6c4820]">{fmtDate(ref.timestampMs)}</p>
+                          </div>
+                          <span
+                            className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
+                              ref.status === 'Approved'
+                                ? 'bg-[#dcfce7] text-[#14532d]'
+                                : ref.status === 'Rejected'
+                                  ? 'bg-[#fee2e2] text-[#7f1d1d]'
+                                  : 'bg-[#fef3c7] text-[#78350f]'
+                            }`}
+                          >
+                            {ref.status}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#4a2e10]">
+                          <strong>Transaction:</strong> {ref.txTitle} · <strong>Amount:</strong> Rs. {ref.amountCoins}
+                        </p>
+                        <p className="text-xs text-[#6c4820]">
+                          <strong>Reason:</strong> {ref.reason || '—'}
+                        </p>
+                        {ref.status === 'Pending' && (
+                          <div className="grid grid-cols-2 gap-2 pt-1">
+                            <button
+                              type="button"
+                              disabled={busyId === ref.id}
+                              onClick={() => void handleRefundAction(ref, 'approve')}
+                              className="rounded-full surface-lime border border-[#f2c33d] py-2 text-xs font-display font-black text-[#0f3800] flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60"
+                            >
+                              <CheckCircle2 className="w-4 h-4" /> Approve &amp; Restore Eggs
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyId === ref.id}
+                              onClick={() => void handleRefundAction(ref, 'reject')}
+                              className="rounded-full bg-[#fee2e2] border border-[#fca5a5] py-2 text-xs font-display font-black text-[#7f1d1d] flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60"
+                            >
+                              <XCircle className="w-4 h-4" /> Reject
+                            </button>
+                          </div>
+                        )}
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+
             {/* REFERRALS & LOGINS TAB */}
             {tab === 'referrals' && snapshot && (
               <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -1214,6 +1378,71 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               </section>
             )}
 
+            {/* ACTIVITY & OWNER GMAIL LOG TAB */}
+            {tab === 'activity' && (
+              <section className="space-y-3">
+                <div className="rounded-2xl bg-[#e9fbf0] border-2 border-[#39b54a] p-3.5 text-xs text-[#14532d] space-y-1">
+                  <p className="font-display font-black text-sm flex items-center gap-1.5">
+                    <Mail className="w-4 h-4 text-[#249c3d]" />
+                    Owner Gmail Alerts → {ADMIN_EMAIL}
+                  </p>
+                  <p>
+                    Every signup, login, hen order, deposit, withdrawal, egg sale, refund, and admin
+                    action is logged here and emailed via <code>POST /api/notify-admin</code>. To
+                    enable live Gmail delivery, add <code>SMTP_HOST</code>, <code>SMTP_PORT</code>,{' '}
+                    <code>SMTP_USER</code>, and Gmail App Password <code>SMTP_PASS</code> (or{' '}
+                    <code>RESEND_API_KEY</code>) in AI Studio Secrets.
+                  </p>
+                </div>
+
+                {!snapshot || snapshot.activityLogs.length === 0 ? (
+                  <div className="gold-frame-soft rounded-2xl p-8 text-center text-sm text-[#6c4820]">
+                    No activity logs recorded yet.
+                  </div>
+                ) : (
+                  <ul className="space-y-2">
+                    {snapshot.activityLogs.map((log) => (
+                      <li
+                        key={log.id}
+                        className="gold-frame-soft rounded-2xl p-3 text-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-display font-black text-[#004f4a]">
+                              {log.activityType}
+                            </span>
+                            <span className="rounded-full bg-[#fff1cc] border border-[#e3b74c] px-2 py-0.5 text-[10px] font-bold text-[#5a2c08] uppercase">
+                              {log.actor}
+                            </span>
+                          </div>
+                          <p className="text-[#4a2e10]">
+                            <strong>User:</strong> {log.username}
+                            {log.amountOrQty ? ` · ${log.amountOrQty}` : ''}
+                            {log.reference ? ` · Ref: ${log.reference}` : ''}
+                          </p>
+                          <p className="text-[#6c4820]">{log.summary}</p>
+                        </div>
+                        <div className="text-left sm:text-right shrink-0 space-y-1">
+                          <span
+                            className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              log.emailStatus === 'sent'
+                                ? 'bg-[#dcfce7] text-[#14532d]'
+                                : log.emailStatus === 'failed'
+                                  ? 'bg-[#fee2e2] text-[#7f1d1d]'
+                                  : 'bg-[#fef3c7] text-[#78350f]'
+                            }`}
+                          >
+                            email: {log.emailStatus}
+                          </span>
+                          <p className="text-[10px] text-[#7a5832]">{fmtDate(log.timestampMs)}</p>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            )}
+
             {/* LIVE PLATFORM CONTROLS TAB */}
             {tab === 'settings' && (
               <form
@@ -1231,7 +1460,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     <input
                       type="number"
                       min="50"
-                      max="100000"
+                      max="1000000"
                       value={settingsDraft.henPriceRs}
                       onChange={(e) =>
                         setSettingsDraft((s) => ({ ...s, henPriceRs: Number(e.target.value) || 50 }))
@@ -1391,6 +1620,67 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           </>
         )}
       </main>
+
+      {/* PAYMENT PROOF PREVIEW & DOWNLOAD MODAL */}
+      {proofModal.open && (
+        <div
+          className="fixed inset-0 z-[90] bg-[#162d29]/75 backdrop-blur-xs flex items-center justify-center p-3"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Payment screenshot preview"
+          onClick={() => setProofModal((prev) => ({ ...prev, open: false }))}
+        >
+          <div
+            className="w-full max-w-[520px] max-h-[90vh] rounded-[26px] border-2 border-[#f2c33d] bg-[#fff8e6] overflow-hidden flex flex-col shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="topbar-gloss-teal px-4 py-3 flex items-center justify-between gap-2 shrink-0">
+              <h2 className="font-display font-black text-base text-white truncate">
+                {proofModal.orderLabel}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setProofModal((prev) => ({ ...prev, open: false }))}
+                aria-label="Close proof preview"
+                className="w-8 h-8 rounded-full bg-[#004440] border border-[#f2c33d] text-white flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 overflow-y-auto space-y-3 text-center">
+              {proofModal.loading && (
+                <div className="py-10 space-y-2">
+                  <Loader2 className="w-7 h-7 animate-spin text-[#00746d] mx-auto" />
+                  <p className="text-xs font-bold text-[#004f4a]">Loading payment screenshot...</p>
+                </div>
+              )}
+              {!proofModal.loading && proofModal.error && (
+                <p className="rounded-xl bg-[#fff0ec] border border-[#e0705a] px-3 py-4 text-xs font-semibold text-[#8f2410]">
+                  {proofModal.error}
+                </p>
+              )}
+              {!proofModal.loading && proofModal.proof && (
+                <>
+                  <img
+                    src={proofModal.proof.dataUrl}
+                    alt={proofModal.proof.fileName}
+                    className="w-full max-h-[60vh] object-contain rounded-xl border border-[#e3b74c] bg-white mx-auto"
+                  />
+                  <p className="text-[11px] text-[#6c4820]">{proofModal.proof.fileName}</p>
+                  <a
+                    href={proofModal.proof.dataUrl}
+                    download={proofModal.proof.fileName || 'payment-proof.jpg'}
+                    className="w-full rounded-full surface-lime border-2 border-[#f2c33d] py-2.5 text-sm font-display font-black text-[#0f3800] flex items-center justify-center gap-2 no-underline"
+                  >
+                    <Download className="w-4 h-4" />
+                    Download Screenshot
+                  </a>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

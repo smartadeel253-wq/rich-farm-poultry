@@ -10,6 +10,7 @@ import {
   collectEggs,
   computeDueEggsFromCycle,
   computeLocalDigest,
+  computeReferralBonuses,
   CONTACT_PLACEHOLDERS,
   createInitialFarmState,
   DAILY_BONUS_COINS,
@@ -45,9 +46,12 @@ import {
   toAlnumUsername,
   updateCartItemQty,
   validateFullName,
+  validateEmailOptional,
   validatePassword,
+  validateProfileFullName,
   validateUsername,
   validateWhatsApp,
+  isSyntheticAuthEmail,
   WHATSAPP_CHANNEL_URL,
   whatsappToAuthEmail,
 } from './farmLogic';
@@ -148,9 +152,10 @@ test('collectEggs enforces strict 24h cycle (0 eggs due otherwise) and partial/f
       'alpha-royal': 0,
     },
   };
-  // Before 24h has passed -> 0 eggs due, 12h left to next drop
+  // Before 24h has passed -> dueEggs shows 1 egg per active hen (3), while collectableEggs stays 0 until 24h completes
   const early = computeDueEggsFromCycle(activeRecent, 1, 1000 + ONE_DAY_MS / 2);
-  assert.equal(early.dueEggs, 0);
+  assert.equal(early.dueEggs, 3);
+  assert.equal(early.collectableEggs, 0);
   assert.equal(early.nextDropMs, ONE_DAY_MS / 2);
   assert.equal(collectEggs(activeRecent, 1000 + ONE_DAY_MS / 2, 1).ok, false);
   assert.equal(formatCycleCountdown(early.remainingMs), '12:00:00');
@@ -195,16 +200,21 @@ test('collectEggs enforces strict 24h cycle (0 eggs due otherwise) and partial/f
 
 test('addDemoDeposit and requestDemoWithdraw validate amounts and log history', () => {
   const seeded = { ...createInitialFarmState(1000), coins: 350 };
-  assert.equal(addDemoDeposit(seeded, 10, 'Easypaisa (Coming Soon)', 'ref', 2000).ok, false);
+  assert.equal(addDemoDeposit(seeded, 0, 'Easypaisa (Coming Soon)', 'ref', 2000).ok, false);
 
   const deposited = addDemoDeposit(seeded, 250, 'Easypaisa (Coming Soon)', 'REF-101', 2000);
   assert.equal(deposited.ok, true);
   assert.equal(deposited.state.coins, 600);
   assert.equal(deposited.state.transactions[0].type, 'deposit');
 
+  // Minimum withdrawal limit removed — 0 rejected, small amounts (>= 1) allowed
+  assert.equal(
+    requestDemoWithdraw(deposited.state, 0, 'JazzCash', 'Ali', '03001234567', 3000).ok,
+    false,
+  );
   assert.equal(
     requestDemoWithdraw(deposited.state, 50, 'JazzCash', 'Ali', '03001234567', 3000).ok,
-    false,
+    true,
   );
   assert.equal(
     requestDemoWithdraw(deposited.state, 9999, 'JazzCash', 'Ali', '03001234567', 3000).ok,
@@ -238,6 +248,11 @@ test('cart helpers add, update, remove, and compute totals accurately', () => {
   cart = removeFromCart(cart, 'golden-layer');
   assert.equal(getCartTotals(cart).totalQty, 3);
   assert.equal(getCartTotals(cart).totalAmount, 300);
+
+  // Unlimited hen purchases allowed
+  cart = addToCart([], 'classic-white', 250);
+  assert.equal(getCartTotals(cart).totalQty, 250);
+  assert.equal(getCartTotals(cart).totalAmount, 25000);
 });
 
 test('sellEggsToStore enforces store minimums, credits withdrawableCoins, and enables Pending Withdrawal', () => {
@@ -339,42 +354,48 @@ test('FARMI_HEN_PLAN, EASYPAISA_PLACEHOLDER, and formatEggCountdown match refere
   assert.match(formatEggCountdown(Date.UTC(2026, 11, 19, 12, 0, 0)), /^12:00:00$/);
 });
 
-test('EGG_MARKET_STORES defines all 8 market stores branded for Rich Poultry Farm', () => {
-  assert.equal(EGG_MARKET_STORES.length, 8);
-  assert.equal(EGG_MARKET_STORES[0].name, 'EhTraders');
-  assert.equal(EGG_MARKET_STORES[0].pricePerEgg, 26);
-  assert.equal(EGG_MARKET_STORES[0].minEggs, 1);
-  assert.equal(EGG_MARKET_STORES[0].maxEggs, 5000);
-  const last = EGG_MARKET_STORES[EGG_MARKET_STORES.length - 1];
-  assert.equal(last.name, 'RICH TRADERS');
-  assert.equal(last.pricePerEgg, 40);
+test('EGG_MARKET_STORES defines exactly 4 seller stock options (25, 30, 35, 40)', () => {
+  assert.equal(EGG_MARKET_STORES.length, 4);
+  assert.deepEqual(
+    EGG_MARKET_STORES.map((s) => s.pricePerEgg),
+    [25, 30, 35, 40],
+  );
+  assert.equal(EGG_MARKET_STORES[0].name, 'Fresh Eggs Hub');
+  assert.equal(EGG_MARKET_STORES[3].name, 'Rich Traders');
   assert.equal(EGG_MARKET_STORES.some((s) => /alpha|chief|\bpak\b/i.test(s.name)), false);
 });
 
-test('sellEggsAndWithdrawMarket sells single egg to EhTraders and validates inputs', () => {
+test('computeReferralBonuses calculates L1 (2/hen) and L2 (1/hen) proportionally', () => {
+  assert.deepEqual(computeReferralBonuses(1, 2, 1), { l1Eggs: 2, l2Eggs: 1 });
+  assert.deepEqual(computeReferralBonuses(2, 2, 1), { l1Eggs: 4, l2Eggs: 2 });
+  assert.deepEqual(computeReferralBonuses(10, 2, 1), { l1Eggs: 20, l2Eggs: 10 });
+  assert.deepEqual(computeReferralBonuses(0, 2, 1), { l1Eggs: 0, l2Eggs: 0 });
+});
+
+test('sellEggsAndWithdrawMarket sells single egg to Fresh Eggs Hub and validates inputs', () => {
   const empty = createInitialFarmState(1000);
   assert.equal(
-    sellEggsAndWithdrawMarket(empty, 'ehtraders', 1, 'EasyPaisa', 'Asad', '03123456789', 2000).ok,
+    sellEggsAndWithdrawMarket(empty, 'fresh-eggs-hub', 1, 'EasyPaisa', 'Asad', '03123456789', 2000).ok,
     false,
   );
 
   const withEgg = { ...empty, eggBasket: 3 };
   assert.equal(
-    sellEggsAndWithdrawMarket(withEgg, 'ehtraders', 1, 'EasyPaisa', 'A', '03123456789', 2000).ok,
+    sellEggsAndWithdrawMarket(withEgg, 'fresh-eggs-hub', 1, 'EasyPaisa', 'A', '03123456789', 2000).ok,
     false,
   );
   assert.equal(
-    sellEggsAndWithdrawMarket(withEgg, 'ehtraders', 1, 'EasyPaisa', 'Asad', '12', 2000).ok,
+    sellEggsAndWithdrawMarket(withEgg, 'fresh-eggs-hub', 1, 'EasyPaisa', 'Asad', '12', 2000).ok,
     false,
   );
   assert.equal(
-    sellEggsAndWithdrawMarket(withEgg, 'ehtraders', 4, 'EasyPaisa', 'Asad', '03123456789', 2000).ok,
+    sellEggsAndWithdrawMarket(withEgg, 'fresh-eggs-hub', 4, 'EasyPaisa', 'Asad', '03123456789', 2000).ok,
     false,
   );
 
   const sold = sellEggsAndWithdrawMarket(
     withEgg,
-    'ehtraders',
+    'fresh-eggs-hub',
     1,
     'EasyPaisa',
     'Asad',
@@ -383,12 +404,12 @@ test('sellEggsAndWithdrawMarket sells single egg to EhTraders and validates inpu
   );
   assert.equal(sold.ok, true);
   assert.equal(sold.sold, 1);
-  assert.equal(sold.payout, 26);
-  assert.equal(sold.storeName, 'EhTraders');
+  assert.equal(sold.payout, 25);
+  assert.equal(sold.storeName, 'Fresh Eggs Hub');
   assert.equal(sold.state.eggBasket, 2);
-  assert.equal(sold.state.totalEarnedCoins, 26);
-  assert.equal(sold.state.totalWithdrawnCoins, 26);
-  assert.equal(sold.state.pendingWithdrawCoins, 26);
+  assert.equal(sold.state.totalEarnedCoins, 25);
+  assert.equal(sold.state.totalWithdrawnCoins, 25);
+  assert.equal(sold.state.pendingWithdrawCoins, 25);
   assert.equal(sold.state.transactions[0].type, 'sell');
   assert.equal(sold.state.transactions[0].status, 'Pending Withdrawal');
   assert.match(sold.state.transactions[0].detail, /••••6789/);
@@ -399,7 +420,7 @@ test('Bank Transfer requires Bankholder Name, Bank Name, and Bank Account No.', 
 
   // Missing bank name
   assert.equal(
-    sellEggsAndWithdrawMarket(withEgg, 'ehtraders', 1, 'Bank Transfer', 'Ali Khan', '0102030405', 2000, {
+    sellEggsAndWithdrawMarket(withEgg, 'fresh-eggs-hub', 1, 'Bank Transfer', 'Ali Khan', '0102030405', 2000, {
       bankHolderName: 'Ali Khan',
       bankName: '',
       bankAccountNo: '0102030405',
@@ -409,7 +430,7 @@ test('Bank Transfer requires Bankholder Name, Bank Name, and Bank Account No.', 
 
   const bankSold = sellEggsAndWithdrawMarket(
     withEgg,
-    'ehtraders',
+    'fresh-eggs-hub',
     1,
     'Bank Transfer',
     'Ali Khan',
@@ -473,4 +494,20 @@ test('validateFullName, whatsappToAuthEmail, and toAlnumUsername handle spaces a
   assert.equal(normalizeWhatsappDigits('3001234567'), '923001234567');
   assert.equal(whatsappToAuthEmail('0300-1234567'), 'wa923001234567@users.richpoultryfarm.com');
   assert.equal(whatsappToAuthEmail('+92 300 1234567'), 'wa923001234567@users.richpoultryfarm.com');
+});
+
+test('validateProfileFullName, validateEmailOptional, and isSyntheticAuthEmail work correctly', () => {
+  assert.equal(validateProfileFullName('').valid, false);
+  assert.equal(validateProfileFullName('Muhammad Ali').valid, true);
+  assert.equal(validateProfileFullName("O'Brien Jr.").valid, true);
+  assert.equal(validateProfileFullName('A'.repeat(41)).valid, false);
+
+  assert.equal(validateEmailOptional('').valid, true);
+  assert.equal(validateEmailOptional('user@example.com').valid, true);
+  assert.equal(validateEmailOptional('bad-email').valid, false);
+  assert.equal(validateEmailOptional('USER@EXAMPLE.COM').normalized, 'user@example.com');
+
+  assert.equal(isSyntheticAuthEmail('wa923001234567@users.richpoultryfarm.com'), true);
+  assert.equal(isSyntheticAuthEmail('uid@richpoultryfarm.com'), true);
+  assert.equal(isSyntheticAuthEmail('farmer@gmail.com'), false);
 });

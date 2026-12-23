@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ChevronLeft,
   User,
@@ -59,9 +59,20 @@ export const AuthView: React.FC<AuthViewProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [bannerFailed, setBannerFailed] = useState(false);
+  const passwordInputRef = useRef<HTMLInputElement>(null);
 
   const isLogin = mode === 'login';
   const errorMessage = localError || authError;
+
+  const handleSelectSavedAccount = (acc: SavedDeviceAccount) => {
+    setLocalError(null);
+    if (acc.whatsapp) {
+      setWhatsapp(acc.whatsapp);
+    }
+    window.setTimeout(() => {
+      passwordInputRef.current?.focus();
+    }, 30);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -193,15 +204,19 @@ export const AuthView: React.FC<AuthViewProps> = ({
               aria-label="Recent accounts on this device"
             >
               <p className="text-xs font-bold text-[#005953] mb-2">
-                Recent accounts on this device
+                Saved accounts on this device (tap to fill)
               </p>
               <div className="flex flex-col gap-2">
                 {savedAccounts.map((acc) => (
                   <div
                     key={acc.usernameKey}
-                    className="flex items-center justify-between gap-2 rounded-xl bg-[#fff1d6] border border-[#e3c185] px-3 py-2"
+                    className="flex items-center justify-between gap-2 rounded-xl bg-[#fff1d6] border border-[#e3c185] px-2 py-1.5 hover:bg-[#ffe8bd] transition-colors"
                   >
-                    <div className="flex items-center gap-2.5 text-left flex-1 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => handleSelectSavedAccount(acc)}
+                      className="flex items-center gap-2.5 text-left flex-1 min-w-0 cursor-pointer bg-transparent border-0 p-1"
+                    >
                       <span className="w-8 h-8 rounded-full surface-teal text-white flex items-center justify-center shrink-0">
                         <User className="w-4 h-4" />
                       </span>
@@ -209,14 +224,21 @@ export const AuthView: React.FC<AuthViewProps> = ({
                         <span className="font-bold text-sm text-[#004c47] truncate">
                           {acc.username}
                         </span>
-                        <span className="text-[11px] text-[#6c4820]">
-                          Enter WhatsApp number &amp; password below
+                        <span className="text-[11px] text-[#6c4820] truncate">
+                          {acc.whatsapp
+                            ? `${acc.whatsapp} · Tap to sign in`
+                            : acc.email
+                              ? `${acc.email} · Tap to select`
+                              : 'Tap to fill & enter password'}
                         </span>
                       </span>
-                    </div>
+                    </button>
                     <button
                       type="button"
-                      onClick={() => onRemoveSavedAccount(acc.usernameKey)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRemoveSavedAccount(acc.usernameKey);
+                      }}
                       aria-label={`Remove saved account ${acc.username}`}
                       className="min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center text-[#8a4d12] hover:bg-[#f7dfb3] cursor-pointer shrink-0"
                     >
@@ -314,6 +336,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
                   <Lock className="w-5 h-5 text-[#007c74] shrink-0" strokeWidth={2.2} />
                   <span className="w-[2px] h-7 bg-[#e5b32e] rounded-full shrink-0" aria-hidden="true" />
                   <input
+                    ref={passwordInputRef}
                     id="auth-password"
                     name="password"
                     type={showPassword ? 'text' : 'password'}

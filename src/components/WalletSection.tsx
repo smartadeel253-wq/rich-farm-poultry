@@ -250,7 +250,7 @@ export const WalletSection: React.FC<WalletSectionProps> = ({
                   htmlFor="deposit-amount"
                   className="text-xs font-bold text-[#005953] block mb-1 ml-1"
                 >
-                  Amount (Min {MIN_DEPOSIT_COINS}, Max {MAX_DEPOSIT_COINS})
+                  Amount (PKR / Coins)
                 </label>
                 <div className="farm-input-well rounded-2xl px-3.5 py-2 flex items-center gap-2.5 min-h-[50px]">
                   <Hash className="w-5 h-5 text-[#007c74] shrink-0" />
@@ -402,13 +402,13 @@ export const WalletSection: React.FC<WalletSectionProps> = ({
                 Withdraw Earnings
               </h2>
               <p className="text-xs text-[#6c4820] mt-0.5 tabular-nums">
-                Minimum withdraw: <strong>{MIN_WITHDRAW_COINS} PKR</strong> · Eligible:{' '}
+                No minimum withdrawal · Eligible:{' '}
                 <strong>{farm.withdrawableCoins || 0} PKR</strong>
               </p>
             </div>
 
             <p className="text-[11px] font-semibold text-[#1f5c35] bg-[#e9fbf0] border border-[#96dda8] rounded-xl py-2 px-3 text-center">
-              Sell eggs directly to any of the 3 Egg Stores to earn Withdrawable Balance. Every
+              Sell eggs directly to any of the 4 Egg Stores to earn Withdrawable Balance. Every
               submitted request appears below as <strong>Pending Withdrawal</strong>.
             </p>
 
@@ -598,7 +598,7 @@ export const WalletSection: React.FC<WalletSectionProps> = ({
                       setWithdrawAmount(e.target.value);
                       if (withdrawError) setWithdrawError(null);
                     }}
-                    placeholder={`Min ${MIN_WITHDRAW_COINS}`}
+                    placeholder="Enter amount"
                     className="w-full bg-transparent text-[#0a4642] font-bold text-base tabular-nums outline-none"
                   />
                 </div>

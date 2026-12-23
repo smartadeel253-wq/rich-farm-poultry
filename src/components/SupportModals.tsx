@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   X,
   Headphones,
@@ -13,6 +13,7 @@ import {
   Phone,
   ExternalLink,
   FileImage,
+  Smartphone,
 } from 'lucide-react';
 import {
   CERTIFICATE_SLOTS,
@@ -23,6 +24,7 @@ import {
   SITE_NAME,
   WithdrawRequestRecord,
 } from '../utils/farmLogic';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 
 export type SupportModalType =
   | 'admin'
@@ -37,6 +39,8 @@ interface SupportModalsProps {
   active: SupportModalType;
   henOrders: HenOrderRecord[];
   withdrawRequests: WithdrawRequestRecord[];
+  onDismissNotif?: (id: string) => void;
+  onDismissAllNotifs?: () => void;
   onClose: () => void;
   onOpenChannel: () => void;
   onGoHistory: () => void;
@@ -46,6 +50,8 @@ export const SupportModals: React.FC<SupportModalsProps> = ({
   active,
   henOrders,
   withdrawRequests,
+  onDismissNotif,
+  onDismissAllNotifs,
   onClose,
   onOpenChannel,
   onGoHistory,
@@ -53,6 +59,26 @@ export const SupportModals: React.FC<SupportModalsProps> = ({
   const [copied, setCopied] = useState(false);
   const [fullImage, setFullImage] = useState<CertificateSlot | null>(null);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const [apkAvailable, setApkAvailable] = useState<boolean | null>(null);
+  const [apkMsg, setApkMsg] = useState<string | null>(null);
+  const pwa = usePWAInstall();
+
+  useEffect(() => {
+    if (active !== 'install') return;
+    let cancelled = false;
+    setApkMsg(null);
+    fetch('/api/apk-status')
+      .then((r) => (r.ok ? r.json() : { available: false }))
+      .then((d: { available?: boolean }) => {
+        if (!cancelled) setApkAvailable(Boolean(d.available));
+      })
+      .catch(() => {
+        if (!cancelled) setApkAvailable(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [active]);
 
   if (!active) return null;
 
@@ -262,23 +288,86 @@ export const SupportModals: React.FC<SupportModalsProps> = ({
         )}
 
         {active === 'install' && (
-          <div className="p-5 space-y-4 text-center">
+          <div className="p-5 space-y-3.5 text-center">
             <div className="mx-auto w-14 h-14 rounded-2xl surface-teal border-2 border-[#f2c33d] flex items-center justify-center text-white">
               <Download className="w-8 h-8" />
             </div>
             <div>
               <h2 className="font-display font-black text-xl text-[#004f4a]">Install {SITE_NAME}</h2>
               <p className="text-xs text-[#6c4820] mt-1">
-                Open <strong>{SITE_DOMAIN}</strong> in Chrome or Safari and choose{' '}
-                <strong>“Add to Home Screen”</strong> for quick one-tap access.
+                Download the Android APK directly or add {SITE_NAME} to your home screen.
               </p>
             </div>
+
+            <div className="space-y-2">
+              {apkAvailable ? (
+                <a
+                  href="/api/download-apk"
+                  download="rich-poultry-farm.apk"
+                  className="w-full rounded-full surface-lime border-2 border-[#f2c33d] py-3 text-sm font-display font-black text-[#0f3800] flex items-center justify-center gap-2 no-underline"
+                >
+                  <Download className="w-4 h-4" />
+                  Download Android APK
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setApkMsg(
+                      'Signed APK file has not been uploaded yet (place rich-poultry-farm.apk in /public). Use Install App / Add to Home Screen below for instant access!',
+                    )
+                  }
+                  className="w-full rounded-full surface-lime border-2 border-[#f2c33d] py-3 text-sm font-display font-black text-[#0f3800] flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Download className="w-4 h-4" />
+                  Download Android APK
+                </button>
+              )}
+
+              {pwa.isInstallable ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void pwa.promptInstall().then((outcome) => {
+                      if (outcome === 'accepted') {
+                        setApkMsg(`${SITE_NAME} installed to your home screen!`);
+                      }
+                    });
+                  }}
+                  className="w-full rounded-full surface-teal border border-[#f2c33d] py-2.5 text-xs font-display font-extrabold text-white flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Smartphone className="w-4 h-4" />
+                  Install App / Add to Home Screen
+                </button>
+              ) : pwa.isInstalled ? (
+                <p className="rounded-xl bg-[#e9fbf0] border border-[#80d694] px-3 py-2 text-xs font-bold text-[#14532d]">
+                  Already installed on your home screen.
+                </p>
+              ) : pwa.isIOS ? (
+                <p className="rounded-xl bg-[#fff8e9] border border-[#e3b74c] px-3 py-2 text-[11px] font-semibold text-[#5d3d1e]">
+                  On iPhone/iPad: tap <strong>Share</strong> in Safari, then choose{' '}
+                  <strong>“Add to Home Screen”</strong>.
+                </p>
+              ) : (
+                <p className="rounded-xl bg-[#fff8e9] border border-[#e3b74c] px-3 py-2 text-[11px] font-semibold text-[#5d3d1e]">
+                  Open <strong>{SITE_DOMAIN}</strong> in Chrome and tap menu (⋮) →{' '}
+                  <strong>“Add to Home screen”</strong> / <strong>“Install app”</strong>.
+                </p>
+              )}
+
+              {apkMsg && (
+                <p className="rounded-xl bg-[#fff3d6] border border-[#e6be70] px-3 py-2 text-[11px] font-semibold text-[#78350f]">
+                  {apkMsg}
+                </p>
+              )}
+            </div>
+
             <button
               type="button"
               onClick={onClose}
-              className="w-full rounded-full surface-lime border-2 border-[#f2c33d] py-2.5 text-sm font-display font-black text-[#0f3800] cursor-pointer"
+              className="w-full rounded-full bg-white border border-[#d8b36a] py-2 text-xs font-display font-extrabold text-[#004f4a] cursor-pointer"
             >
-              Got It
+              Close
             </button>
           </div>
         )}
@@ -391,35 +480,82 @@ export const SupportModals: React.FC<SupportModalsProps> = ({
         )}
 
         {active === 'notifications' && (
-          <div className="p-5 space-y-3">
-            <div className="flex items-center gap-2 pr-8">
-              <Bell className="w-5 h-5 text-[#c5891b]" />
-              <h2 className="font-display font-black text-lg text-[#004f4a]">Notifications</h2>
+          <div className="p-5 space-y-3 overflow-y-auto">
+            <div className="flex items-center justify-between gap-2 pr-8">
+              <div className="flex items-center gap-2">
+                <Bell className="w-5 h-5 text-[#c5891b]" />
+                <h2 className="font-display font-black text-lg text-[#004f4a]">Notifications</h2>
+              </div>
+              {(pendingOrders.length > 0 || pendingWds.length > 0) && onDismissAllNotifs && (
+                <button
+                  type="button"
+                  onClick={onDismissAllNotifs}
+                  className="text-[11px] font-extrabold text-[#006962] underline cursor-pointer shrink-0"
+                >
+                  Mark all read
+                </button>
+              )}
             </div>
+
             {pendingOrders.length === 0 && pendingWds.length === 0 ? (
-              <p className="text-xs text-[#6c4820] py-4 text-center">
-                No new alerts yet. Your pending hen orders and withdrawals will appear here.
+              <p className="text-xs text-[#6c4820] py-5 text-center">
+                No unread notifications. Pending hen purchases and egg-selling withdrawal requests appear here.
               </p>
             ) : (
               <ul className="space-y-2 text-xs">
-                {pendingOrders.slice(0, 4).map((o) => (
-                  <li key={o.id} className="farm-card-cream rounded-xl p-2.5">
-                    <p className="font-bold text-[#004f4a]">
-                      Pending Order #{o.id.slice(-6).toUpperCase()} ({o.totalQty} hens · Rs. {o.totalAmount})
-                    </p>
-                    <p className="text-[#8a5500]">Pending Easypaisa Verification</p>
+                {pendingOrders.map((o) => (
+                  <li
+                    key={`ord:${o.id}`}
+                    className="farm-card-cream rounded-xl p-2.5 flex items-start justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-bold text-[#004f4a]">
+                        Pending Hen Purchase #{o.id.slice(-6).toUpperCase()}
+                      </p>
+                      <p className="text-[#8a5500]">
+                        {o.totalQty} hen(s) · Rs. {o.totalAmount} · Pending verification
+                      </p>
+                    </div>
+                    {onDismissNotif && (
+                      <button
+                        type="button"
+                        onClick={() => onDismissNotif(`ord:${o.id}`)}
+                        aria-label="Mark notification read"
+                        className="rounded-full bg-[#e9fbf0] border border-[#80d694] px-2 py-0.5 text-[10px] font-extrabold text-[#14532d] shrink-0 cursor-pointer"
+                      >
+                        Read
+                      </button>
+                    )}
                   </li>
                 ))}
-                {pendingWds.slice(0, 4).map((w) => (
-                  <li key={w.id} className="farm-card-cream rounded-xl p-2.5">
-                    <p className="font-bold text-[#004f4a]">
-                      Pending Withdrawal · Rs. {w.amountCoins}
-                    </p>
-                    <p className="text-[#8a5500]">{w.method} ({w.accountMasked})</p>
+                {pendingWds.map((w) => (
+                  <li
+                    key={`wd:${w.id}`}
+                    className="farm-card-cream rounded-xl p-2.5 flex items-start justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-bold text-[#004f4a]">
+                        Egg-Selling Withdrawal · Rs. {w.amountCoins}
+                      </p>
+                      <p className="text-[#8a5500]">
+                        {w.method} ({w.accountMasked}) · Pending Withdrawal
+                      </p>
+                    </div>
+                    {onDismissNotif && (
+                      <button
+                        type="button"
+                        onClick={() => onDismissNotif(`wd:${w.id}`)}
+                        aria-label="Mark notification read"
+                        className="rounded-full bg-[#e9fbf0] border border-[#80d694] px-2 py-0.5 text-[10px] font-extrabold text-[#14532d] shrink-0 cursor-pointer"
+                      >
+                        Read
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>
             )}
+
             <button
               type="button"
               onClick={() => {

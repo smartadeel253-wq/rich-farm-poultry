@@ -10,6 +10,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
   where,
   writeBatch,
   Timestamp,
@@ -22,7 +23,10 @@ import {
   FarmUserAccount,
   HenOrderRecord,
   PaymentMethod,
+  PaymentProofRecord,
+  RefundRequestRecord,
   TeamMemberRecord,
+  TeamPurchaseDetail,
   TeamSummary,
   TransactionEntry,
   UserAccountStatus,
@@ -35,6 +39,7 @@ import {
   toAlnumUsername,
 } from '../utils/farmLogic';
 import { db, handleFirestoreError, OperationType } from './firebase';
+import { notifyAdminActivity } from './notifyAdmin';
 
 function makeId(prefix: string): string {
   const rand = Math.random().toString(36).slice(2, 10);
@@ -120,6 +125,7 @@ export async function fetchUserProfile(uid: string): Promise<FarmUserAccount | n
     const d = snap.data();
     return {
       uid: String(d.uid || uid),
+      fullName: typeof d.fullName === 'string' ? d.fullName : '',
       email: typeof d.email === 'string' ? d.email : '',
       username: String(d.username || ''),
       usernameKey: String(d.usernameKey || ''),
@@ -187,7 +193,7 @@ export async function ensureReferralLookupExists(user: FarmUserAccount): Promise
       createdAt: serverTimestamp(),
     });
   } catch {
-    // Non-blocking background sync (e.g. if already owned by another UID).
+    // Non-blocking background sync.
   }
 }
 
@@ -200,7 +206,6 @@ export async function completeUserOnboarding(
   const uid = firebaseUser.uid;
   const now = Date.now();
   const baseCode = generateReferralCode(username);
-  // Add UID suffix if needed to prevent collisions across global members
   let referralCode = sanitizeReferralCode(baseCode) || generateReferralCode('RICH');
   try {
     const existingRef = await getDoc(doc(db, 'referrals', referralCode));
@@ -231,6 +236,7 @@ export async function completeUserOnboarding(
 
   batch.set(doc(db, 'users', uid), {
     uid,
+    fullName: cleanUsername,
     username: cleanUsername,
     usernameKey,
     whatsapp: cleanWhatsapp,
@@ -259,7 +265,13 @@ export async function completeUserOnboarding(
       memberUid: uid,
       memberUsername: alnumUsername,
       referralCode: refLookup.code,
+      parentUid: refLookup.ownerUid,
+      parentUsername: refLookup.ownerUsername.slice(0, 20),
       level: 1,
+      totalHensPurchased: 0,
+      totalSpentRs: 0,
+      bonusEggsGenerated: 0,
+      purchases: [],
       createdAt: serverTimestamp(),
     });
     if (refLookup.uplineL2Uid && refLookup.uplineL2Uid !== uid) {
@@ -268,7 +280,13 @@ export async function completeUserOnboarding(
         memberUid: uid,
         memberUsername: alnumUsername,
         referralCode: refLookup.code,
+        parentUid: refLookup.ownerUid,
+        parentUsername: refLookup.ownerUsername.slice(0, 20),
         level: 2,
+        totalHensPurchased: 0,
+        totalSpentRs: 0,
+        bonusEggsGenerated: 0,
+        purchases: [],
         createdAt: serverTimestamp(),
       });
     }
@@ -278,7 +296,13 @@ export async function completeUserOnboarding(
         memberUid: uid,
         memberUsername: alnumUsername,
         referralCode: refLookup.code,
+        parentUid: refLookup.uplineL2Uid,
+        parentUsername: '',
         level: 3,
+        totalHensPurchased: 0,
+        totalSpentRs: 0,
+        bonusEggsGenerated: 0,
+        purchases: [],
         createdAt: serverTimestamp(),
       });
     }
@@ -307,8 +331,20 @@ export async function completeUserOnboarding(
     handleFirestoreError(error, OperationType.WRITE, `users/${uid}`);
   }
 
+  void notifyAdminActivity({
+    activityType: 'New Member Registration',
+    actor: 'user',
+    username: cleanUsername,
+    userContact: cleanWhatsapp,
+    reference: referralCode,
+    summary: refLookup
+      ? `New account created via referral code ${refLookup.code} (referred by ${refLookup.ownerUsername}).`
+      : 'New account created without a referral code.',
+  });
+
   return {
     uid,
+    fullName: cleanUsername,
     email,
     username: cleanUsername,
     usernameKey,
@@ -318,6 +354,59 @@ export async function completeUserOnboarding(
     referralCode,
     referredByCode: refLookup ? refLookup.code : '',
     referredByUid: refLookup ? refLookup.ownerUid : '',
+  };
+}
+
+export async function updateUserProfileInfo(
+  uid: string,
+  payload: {
+    fullName: string;
+    username: string;
+    email: string;
+    whatsapp: string;
+  },
+): Promise<{
+  fullName: string;
+  username: string;
+  usernameKey: string;
+  email: string;
+  whatsapp: string;
+}> {
+  const cleanFullName = payload.fullName.trim().replace(/\s+/g, ' ').slice(0, 40);
+  const cleanUsername = payload.username.trim().replace(/\s+/g, ' ').slice(0, 20);
+  const usernameKey = toAlnumUsername(cleanUsername).toLowerCase();
+  const cleanEmail = payload.email.trim().toLowerCase().slice(0, 120);
+  const cleanWhatsapp = payload.whatsapp.trim().slice(0, 25);
+
+  const path = `users/${uid}`;
+  try {
+    await updateDoc(doc(db, 'users', uid), {
+      fullName: cleanFullName,
+      username: cleanUsername,
+      usernameKey,
+      email: cleanEmail,
+      whatsapp: cleanWhatsapp,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+
+  void notifyAdminActivity({
+    activityType: 'Profile Information Updated',
+    actor: 'user',
+    username: cleanUsername,
+    userContact: cleanEmail ? `${cleanWhatsapp} · ${cleanEmail}` : cleanWhatsapp,
+    reference: uid,
+    summary: `Updated profile details (Name: ${cleanFullName}, Username: ${cleanUsername}, Phone: ${cleanWhatsapp}${cleanEmail ? `, Email: ${cleanEmail}` : ''}).`,
+  });
+
+  return {
+    fullName: cleanFullName,
+    username: cleanUsername,
+    usernameKey,
+    email: cleanEmail,
+    whatsapp: cleanWhatsapp,
   };
 }
 
@@ -349,7 +438,7 @@ export function subscribeTransactions(
   const q = query(
     collection(db, 'farms', uid, 'transactions'),
     orderBy('timestampMs', 'desc'),
-    limit(40),
+    limit(60),
   );
   return onSnapshot(
     q,
@@ -368,6 +457,25 @@ export function subscribeTransactions(
             | PaymentMethod
             | undefined,
           status: (data.status as TransactionEntry['status']) || 'Completed',
+          orderId: typeof data.orderId === 'string' ? data.orderId : undefined,
+          requestId: typeof data.requestId === 'string' ? data.requestId : undefined,
+          proofId: typeof data.proofId === 'string' ? data.proofId : undefined,
+          refundId: typeof data.refundId === 'string' ? data.refundId : undefined,
+          refundStatus:
+            data.refundStatus === 'Pending' ||
+            data.refundStatus === 'Approved' ||
+            data.refundStatus === 'Rejected'
+              ? data.refundStatus
+              : undefined,
+          unitPrice: typeof data.unitPrice === 'number' ? data.unitPrice : undefined,
+          qty: typeof data.qty === 'number' ? data.qty : undefined,
+          storeName: typeof data.storeName === 'string' ? data.storeName : undefined,
+          trxReference: typeof data.trxReference === 'string' ? data.trxReference : undefined,
+          accountHolder: typeof data.accountHolder === 'string' ? data.accountHolder : undefined,
+          accountMasked: typeof data.accountMasked === 'string' ? data.accountMasked : undefined,
+          bankHolderName: typeof data.bankHolderName === 'string' ? data.bankHolderName : undefined,
+          bankName: typeof data.bankName === 'string' ? data.bankName : undefined,
+          bankAccountNo: typeof data.bankAccountNo === 'string' ? data.bankAccountNo : undefined,
         };
       });
       onData(items);
@@ -398,6 +506,8 @@ export function subscribeDepositRequests(
             amountCoins: typeof data.amountCoins === 'number' ? data.amountCoins : 0,
             trxReference: String(data.trxReference || ''),
             note: String(data.note || ''),
+            txId: typeof data.txId === 'string' ? data.txId : undefined,
+            proofId: typeof data.proofId === 'string' ? data.proofId : undefined,
             status: (data.status as DepositRequestRecord['status']) || 'Pending Integration',
             timestampMs: toMillis(data.timestampMs ?? data.createdAt),
           };
@@ -439,6 +549,8 @@ export function subscribeHenOrders(
             paymentMethod: 'Easypaisa' as const,
             trxReference: String(data.trxReference || ''),
             mobileHint: String(data.mobileHint || ''),
+            txId: typeof data.txId === 'string' ? data.txId : undefined,
+            proofId: typeof data.proofId === 'string' ? data.proofId : undefined,
             status:
               (data.status as HenOrderRecord['status']) || 'Pending Easypaisa Verification',
             timestampMs: toMillis(data.timestampMs ?? data.createdAt),
@@ -453,12 +565,34 @@ export function subscribeHenOrders(
   );
 }
 
+export async function fetchPaymentProof(orderId: string): Promise<PaymentProofRecord | null> {
+  if (!orderId) return null;
+  try {
+    const snap = await getDoc(doc(db, 'paymentProofs', orderId));
+    if (!snap.exists()) return null;
+    const d = snap.data();
+    return {
+      id: snap.id,
+      orderId: String(d.orderId || orderId),
+      ownerUid: String(d.ownerUid || ''),
+      username: String(d.username || ''),
+      fileName: String(d.fileName || 'payment-proof.jpg'),
+      mimeType: String(d.mimeType || 'image/jpeg'),
+      dataUrl: String(d.dataUrl || ''),
+      timestampMs: toMillis(d.timestampMs ?? d.createdAt),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function submitHenOrderEasypaisa(
   uid: string,
   username: string,
   cart: CartItem[],
   trxReference: string,
   mobileInput: string,
+  proofData?: { dataUrl: string; fileName: string; mimeType: string } | null,
 ): Promise<{ orderId: string }> {
   const now = Date.now();
   const orderId = makeId('ord');
@@ -473,6 +607,8 @@ export async function submitHenOrderEasypaisa(
       ? maskAccountReference(rawHint).slice(0, 24)
       : '';
   const summaryNames = cart.map((i) => `${i.qty}× ${i.name}`).join(', ');
+  const firstUnitPrice = cart[0]?.unitPrice || (totalQty > 0 ? Math.round(totalAmount / totalQty) : 0);
+  const hasProof = Boolean(proofData && proofData.dataUrl.startsWith('data:image/'));
 
   const batch = writeBatch(db);
   batch.set(doc(db, 'henOrders', orderId), {
@@ -489,21 +625,41 @@ export async function submitHenOrderEasypaisa(
     paymentMethod: 'Easypaisa',
     trxReference: cleanRef,
     mobileHint: cleanMobileHint,
+    txId,
+    proofId: hasProof ? orderId : '',
     status: 'Pending Easypaisa Verification',
     timestampMs: now,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
 
+  if (hasProof && proofData) {
+    batch.set(doc(db, 'paymentProofs', orderId), {
+      orderId,
+      ownerUid: uid,
+      username: cleanUsername,
+      fileName: proofData.fileName.replace(/[^a-zA-Z0-9._\- ]/g, '').slice(0, 80) || 'proof.jpg',
+      mimeType: proofData.mimeType.slice(0, 40) || 'image/jpeg',
+      dataUrl: proofData.dataUrl.slice(0, 700000),
+      timestampMs: now,
+      createdAt: serverTimestamp(),
+    });
+  }
+
   batch.set(doc(db, 'farms', uid, 'transactions', txId), {
     ownerUid: uid,
     type: 'buy',
     title: `Hen Order #${orderId.slice(-6).toUpperCase()}`,
-    detail: `Easypaisa · ${summaryNames}`.slice(0, 200),
+    detail: `Easypaisa · ${summaryNames} @ Rs. ${firstUnitPrice}`.slice(0, 200),
     amountCoins: -Math.round(totalAmount),
     eggs: 0,
     method: 'Easypaisa (Coming Soon)',
     status: 'Pending Easypaisa Verification',
+    orderId,
+    proofId: hasProof ? orderId : '',
+    unitPrice: Math.round(firstUnitPrice),
+    qty: Math.round(totalQty),
+    trxReference: cleanRef,
     timestampMs: now,
     createdAt: serverTimestamp(),
   });
@@ -513,6 +669,16 @@ export async function submitHenOrderEasypaisa(
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `henOrders/${orderId}`);
   }
+
+  void notifyAdminActivity({
+    activityType: 'Hen Purchase Order (Pending)',
+    actor: 'user',
+    username: cleanUsername,
+    amountOrQty: `${Math.round(totalQty)} hen(s) · Rs. ${Math.round(totalAmount)}`,
+    reference: cleanRef || orderId,
+    summary: `Ordered ${summaryNames}${hasProof ? ' (payment screenshot attached).' : '.'}`,
+  });
+
   return { orderId };
 }
 
@@ -539,6 +705,7 @@ export function subscribeWithdrawRequests(
             bankHolderName: typeof data.bankHolderName === 'string' ? data.bankHolderName : '',
             bankName: typeof data.bankName === 'string' ? data.bankName : '',
             bankAccountNo: typeof data.bankAccountNo === 'string' ? data.bankAccountNo : '',
+            txId: typeof data.txId === 'string' ? data.txId : undefined,
             status: (data.status as WithdrawRequestRecord['status']) || 'Pending Withdrawal',
             timestampMs: toMillis(data.timestampMs ?? data.createdAt),
           };
@@ -552,14 +719,101 @@ export function subscribeWithdrawRequests(
   );
 }
 
+export function subscribeRefundRequests(
+  uid: string,
+  onData: (items: RefundRequestRecord[]) => void,
+) {
+  const path = 'refundRequests';
+  const q = query(collection(db, path), where('ownerUid', '==', uid), limit(30));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: RefundRequestRecord[] = snap.docs
+        .map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            ownerUid: String(data.ownerUid || uid),
+            username: String(data.username || ''),
+            txId: String(data.txId || ''),
+            txTitle: String(data.txTitle || 'Egg Sale'),
+            eggsCount: typeof data.eggsCount === 'number' ? data.eggsCount : 0,
+            amountCoins: typeof data.amountCoins === 'number' ? data.amountCoins : 0,
+            reason: String(data.reason || ''),
+            status: (data.status as RefundRequestRecord['status']) || 'Pending',
+            timestampMs: toMillis(data.timestampMs ?? data.createdAt),
+          };
+        })
+        .sort((a, b) => b.timestampMs - a.timestampMs);
+      onData(items);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, path);
+    },
+  );
+}
+
+export async function submitRefundRequest(
+  uid: string,
+  username: string,
+  tx: TransactionEntry,
+  reason: string,
+): Promise<{ refundId: string }> {
+  const now = Date.now();
+  const refundId = makeId('ref');
+  const cleanUsername = toAlnumUsername(username);
+  const eggsCount = Math.max(1, Math.abs(Math.round(tx.eggs || tx.qty || 1)));
+  const amountCoins = Math.max(0, Math.abs(Math.round(tx.amountCoins || 0)));
+  const cleanReason = reason.trim().slice(0, 200) || 'Requested refund for egg sale transaction';
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'refundRequests', refundId), {
+    ownerUid: uid,
+    username: cleanUsername,
+    txId: tx.id,
+    txTitle: tx.title.slice(0, 80),
+    eggsCount,
+    amountCoins,
+    reason: cleanReason,
+    status: 'Pending',
+    timestampMs: now,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  batch.update(doc(db, 'farms', uid, 'transactions', tx.id), {
+    status: 'Refund Requested',
+    refundId,
+    refundStatus: 'Pending',
+  });
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `refundRequests/${refundId}`);
+  }
+
+  void notifyAdminActivity({
+    activityType: 'Egg Sale Refund Request',
+    actor: 'user',
+    username: cleanUsername,
+    amountOrQty: `${eggsCount} egg(s) · Rs. ${amountCoins}`,
+    reference: refundId,
+    summary: `Refund requested on "${tx.title}" (TX: ${tx.id}). Reason: ${cleanReason}`,
+  });
+
+  return { refundId };
+}
+
 export async function loadTeamSummary(uid: string): Promise<TeamSummary> {
   const path = 'teamEdges';
   try {
-    const q = query(collection(db, path), where('referrerUid', '==', uid), limit(100));
+    const q = query(collection(db, path), where('referrerUid', '==', uid), limit(200));
     const snap = await getDocs(q);
     let level1 = 0;
     let level2 = 0;
     let level3 = 0;
+    let totalBonusEggs = 0;
     const members: TeamMemberRecord[] = snap.docs
       .map((d) => {
         const data = d.data();
@@ -567,15 +821,33 @@ export async function loadTeamSummary(uid: string): Promise<TeamSummary> {
         if (lvl === 1) level1 += 1;
         else if (lvl === 2) level2 += 1;
         else level3 += 1;
+        const bonus = typeof data.bonusEggsGenerated === 'number' ? data.bonusEggsGenerated : 0;
+        totalBonusEggs += bonus;
+        const rawPurchases = Array.isArray(data.purchases) ? data.purchases : [];
+        const purchases: TeamPurchaseDetail[] = rawPurchases.map((p: Record<string, unknown>) => ({
+          orderId: String(p.orderId || ''),
+          dateMs: typeof p.dateMs === 'number' ? p.dateMs : toMillis(p.dateMs),
+          qty: typeof p.qty === 'number' ? p.qty : 0,
+          amountRs: typeof p.amountRs === 'number' ? p.amountRs : 0,
+          status: String(p.status || 'Paid'),
+        }));
         return {
           id: d.id,
+          memberUid: typeof data.memberUid === 'string' ? data.memberUid : '',
           memberUsername: String(data.memberUsername || 'Member'),
           level: lvl,
           createdAtMs: toMillis(data.createdAt),
+          referralCode: typeof data.referralCode === 'string' ? data.referralCode : '',
+          parentUid: typeof data.parentUid === 'string' ? data.parentUid : '',
+          parentUsername: typeof data.parentUsername === 'string' ? data.parentUsername : '',
+          totalHensPurchased: typeof data.totalHensPurchased === 'number' ? data.totalHensPurchased : 0,
+          totalSpentRs: typeof data.totalSpentRs === 'number' ? data.totalSpentRs : 0,
+          bonusEggsGenerated: bonus,
+          purchases,
         };
       })
       .sort((a, b) => b.createdAtMs - a.createdAtMs);
-    return { level1, level2, level3, members };
+    return { level1, level2, level3, totalBonusEggs, members };
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
@@ -628,15 +900,17 @@ export async function submitDepositRequest(
   const cleanRef = trxReference.trim().slice(0, 64);
   const cleanNote = note.trim().slice(0, 160);
   const cleanUsername = toAlnumUsername(username);
+  const roundedAmount = Math.max(1, Math.round(amountCoins));
 
   const batch = writeBatch(db);
   batch.set(doc(db, 'depositRequests', reqId), {
     ownerUid: uid,
     username: cleanUsername,
     method,
-    amountCoins: Math.round(amountCoins),
+    amountCoins: roundedAmount,
     trxReference: cleanRef,
     note: cleanNote,
+    txId,
     status: 'Pending Integration',
     timestampMs: now,
     createdAt: serverTimestamp(),
@@ -647,11 +921,13 @@ export async function submitDepositRequest(
     ownerUid: uid,
     type: 'deposit',
     title: 'Deposit Request Saved',
-    detail: `${method}${cleanRef ? ` · Ref ${cleanRef}` : ' · Easypaisa placeholder'}`.slice(0, 200),
-    amountCoins: 0,
+    detail: `${method}${cleanRef ? ` · Ref ${cleanRef}` : ''}${cleanNote ? ` · ${cleanNote}` : ''}`.slice(0, 200),
+    amountCoins: roundedAmount,
     eggs: 0,
     method,
     status: 'Pending Integration',
+    requestId: reqId,
+    trxReference: cleanRef,
     timestampMs: now,
     createdAt: serverTimestamp(),
   });
@@ -661,6 +937,15 @@ export async function submitDepositRequest(
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `depositRequests/${reqId}`);
   }
+
+  void notifyAdminActivity({
+    activityType: 'Deposit Request Submitted',
+    actor: 'user',
+    username: cleanUsername,
+    amountOrQty: `Rs. ${roundedAmount}`,
+    reference: cleanRef || reqId,
+    summary: `Deposit via ${method}.${cleanNote ? ` Note: ${cleanNote}` : ''}`,
+  });
 }
 
 export async function submitWithdrawRequest(
@@ -699,6 +984,7 @@ export async function submitWithdrawRequest(
     bankHolderName: cleanBankHolder,
     bankName: cleanBankName,
     bankAccountNo: cleanBankAcc,
+    txId,
     status: 'Pending Withdrawal',
     timestampMs: now,
     createdAt: serverTimestamp(),
@@ -714,6 +1000,12 @@ export async function submitWithdrawRequest(
     eggs: 0,
     method,
     status: 'Pending Withdrawal',
+    requestId: reqId,
+    accountHolder: cleanHolder,
+    accountMasked: masked,
+    bankHolderName: cleanBankHolder,
+    bankName: cleanBankName,
+    bankAccountNo: cleanBankAcc,
     timestampMs: now,
     createdAt: serverTimestamp(),
   });
@@ -723,6 +1015,15 @@ export async function submitWithdrawRequest(
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `withdrawRequests/${reqId}`);
   }
+
+  void notifyAdminActivity({
+    activityType: 'Withdrawal Request Submitted',
+    actor: 'user',
+    username: cleanUsername,
+    amountOrQty: `Rs. ${roundedAmount}`,
+    reference: reqId,
+    summary: `Withdrawal to ${method} — ${detailPrefix}${cleanHolder} (${masked}).`,
+  });
 }
 
 export async function submitMarketEggSale(
@@ -765,6 +1066,7 @@ export async function submitMarketEggSale(
     bankHolderName: cleanBankHolder,
     bankName: cleanBankName,
     bankAccountNo: cleanBankAcc,
+    txId,
     status: 'Pending Withdrawal',
     timestampMs: now,
     createdAt: serverTimestamp(),
@@ -780,6 +1082,16 @@ export async function submitMarketEggSale(
     eggs: -roundedEggs,
     method,
     status: 'Pending Withdrawal',
+    requestId: reqId,
+    storeName: storeName.slice(0, 60),
+    unitPrice: Math.round(pricePerEgg),
+    qty: roundedEggs,
+    refundStatus: 'none',
+    accountHolder: cleanHolder,
+    accountMasked: masked,
+    bankHolderName: cleanBankHolder,
+    bankName: cleanBankName,
+    bankAccountNo: cleanBankAcc,
     timestampMs: now,
     createdAt: serverTimestamp(),
   });
@@ -789,4 +1101,13 @@ export async function submitMarketEggSale(
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `withdrawRequests/${reqId}`);
   }
+
+  void notifyAdminActivity({
+    activityType: 'Egg Sale & Withdrawal Request',
+    actor: 'user',
+    username: cleanUsername,
+    amountOrQty: `${roundedEggs} egg(s) @ Rs. ${pricePerEgg} = Rs. ${roundedPayout}`,
+    reference: reqId,
+    summary: `Sold ${roundedEggs} egg(s) to ${storeName}. Payout via ${method} to ${detailPrefix}${cleanHolder} (${masked}).`,
+  });
 }

@@ -31,61 +31,119 @@ export const BrandMark: React.FC<BrandMarkProps> = ({
         />
       ) : (
         <svg
-          viewBox="0 0 110 88"
-          className={compact ? 'h-12 w-auto shrink-0' : 'h-14 sm:h-16 w-auto shrink-0'}
-          aria-hidden="true"
+          viewBox="0 0 112 104"
+          className={compact ? 'h-11 sm:h-12 w-auto shrink-0' : 'h-14 sm:h-16 w-auto shrink-0'}
+          role="img"
+          aria-label="Rich Poultry Farm R emblem with hen and eggs"
         >
           <defs>
             <linearGradient id="richGoldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#fff4a3" />
-              <stop offset="35%" stopColor="#f5be2c" />
-              <stop offset="68%" stopColor="#b96f00" />
-              <stop offset="100%" stopColor="#ffd75e" />
+              <stop offset="0%" stopColor="#fff7b8" />
+              <stop offset="32%" stopColor="#f7be28" />
+              <stop offset="68%" stopColor="#b96d00" />
+              <stop offset="100%" stopColor="#ffe070" />
             </linearGradient>
             <linearGradient id="richTealGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-              <stop offset="0%" stopColor="#08a59b" />
-              <stop offset="55%" stopColor="#006d66" />
-              <stop offset="100%" stopColor="#004440" />
+              <stop offset="0%" stopColor="#0ca99f" />
+              <stop offset="52%" stopColor="#006d66" />
+              <stop offset="100%" stopColor="#003f3b" />
             </linearGradient>
+            <radialGradient id="richLogoEgg" cx="35%" cy="28%" r="72%">
+              <stop offset="0%" stopColor="#ffffff" />
+              <stop offset="58%" stopColor="#fce4b8" />
+              <stop offset="100%" stopColor="#d19346" />
+            </radialGradient>
             <filter id="emblemDrop" x="-15%" y="-15%" width="130%" height="135%">
-              <feDropShadow dx="0" dy="3" stdDeviation="2.5" floodColor="#5a2c08" floodOpacity="0.28" />
+              <feDropShadow dx="0" dy="2.5" stdDeviation="2" floodColor="#4a2406" floodOpacity="0.3" />
             </filter>
           </defs>
           <g filter="url(#emblemDrop)">
-            {/* Teal shield behind R */}
+            {/* Outer teal shield medallion with double gold rim */}
             <circle
-              cx="54"
-              cy="44"
-              r="34"
+              cx="56"
+              cy="52"
+              r="45"
               fill="url(#richTealGrad)"
               stroke="url(#richGoldGrad)"
-              strokeWidth="3.5"
+              strokeWidth="4.5"
             />
-            {/* Bold sweeping metallic gold R */}
-            <path
-              d="M32 69 L32 20 L57 20 C71 20, 78 27, 78 37 C78 45, 72 51, 63 53 L79 69 L63 69 L50 54 L45 54 L45 69 Z M45 31 L45 43 L56 43 C62 43, 65 40.5, 65 37 C65 33.5, 62 31, 56 31 Z"
-              fill="url(#richGoldGrad)"
-              stroke="#7d4700"
+            <circle
+              cx="56"
+              cy="52"
+              r="39.5"
+              fill="none"
+              stroke="#ffe999"
               strokeWidth="1.2"
+              opacity="0.7"
+            />
+
+            {/* Clean bold metallic gold R on the left/center */}
+            <path
+              d="M23 80 L23 23 L50 23 C65 23, 72 30, 72 41 C72 50, 66 56, 56 58 L71 80 L55 80 L42 60 L37 60 L37 80 Z M37 34 L37 49 L49 49 C55 49, 58 46, 58 41.5 C58 37, 55 34, 49 34 Z"
+              fill="url(#richGoldGrad)"
+              stroke="#703d00"
+              strokeWidth="1.6"
+              strokeLinejoin="round"
               fillRule="evenodd"
             />
-            {/* Dynamic swoosh arc */}
-            <path
-              d="M12 64 C24 30, 68 10, 99 20 C72 19, 34 38, 22 69 C16 73, 10 70, 12 64 Z"
-              fill="url(#richGoldGrad)"
-              stroke="#7d4700"
-              strokeWidth="1"
-              opacity="0.86"
-            />
-            {/* White hen silhouette perched beside R */}
-            <path
-              d="M54 59 C54 53, 58 50, 62 50 C65 50, 67 47, 68 43 C69 41, 71 41, 72 43 C73 44, 73 46, 71 47 C70 51, 69 56, 63 59 L64 63 L62 63 L61 59 L58 59 L57 63 L55 63 L56 59 Z"
-              fill="#fffdf7"
-              stroke="#004c47"
-              strokeWidth="1"
-            />
-            <path d="M67 42 C68 39, 70 39, 71 42 Z" fill="#dc2626" />
-            <path d="M72 43.5 L75 44.5 L72 45.5 Z" fill="#f59e0b" />
+
+            {/* Prominent white laying hen perched right over the R shoulder */}
+            <g transform="translate(52, 11)">
+              {/* Bright red comb */}
+              <path
+                d="M17 12 C16 6, 21 5, 22 9 C23 4, 28 5, 27 10 C30 7, 34 10, 31 14 Z"
+                fill="#dc2626"
+                stroke="#7f1d1d"
+                strokeWidth="1"
+              />
+              {/* Hen body + tail feathers + upright head */}
+              <path
+                d="M3 29 C6 25, 11 24, 15 26 C18 22, 19 16, 21 12 C23 9, 29 9, 31 13 C32 16, 31 20, 30 23 C33 26, 35 31, 33 36 C30 42, 22 44, 14 43 C7 42, 1 36, 3 29 Z"
+                fill="#fffdf7"
+                stroke="#004440"
+                strokeWidth="1.6"
+                strokeLinejoin="round"
+              />
+              {/* Raised tail feather accents */}
+              <path d="M5 27 C3 22, 7 21, 9 25" fill="#fffdf7" stroke="#004440" strokeWidth="1.4" />
+              {/* Subtle wing curve */}
+              <path
+                d="M11 32 C15 29, 22 30, 26 34 C22 38, 15 39, 11 36"
+                fill="#f5ecd6"
+                stroke="#c9ab6b"
+                strokeWidth="1.3"
+                strokeLinecap="round"
+              />
+              {/* Golden beak */}
+              <path d="M31 14 L38 16.5 L31 19 Z" fill="#f59e0b" stroke="#92400e" strokeWidth="1" />
+              {/* Red wattle */}
+              <path d="M30 19 C32 21, 31 24, 28.5 23 Z" fill="#dc2626" />
+              {/* Bright dark eye */}
+              <circle cx="27.5" cy="14.5" r="1.5" fill="#102a28" />
+            </g>
+
+            {/* Golden nest with 3 cream farm eggs at the base right */}
+            <g transform="translate(50, 56)">
+              {/* Back center egg */}
+              <ellipse cx="22" cy="13" rx="7.5" ry="10.2" fill="url(#richLogoEgg)" stroke="#8a5a1d" strokeWidth="1.2" />
+              {/* Left egg */}
+              <ellipse cx="13.5" cy="16" rx="7" ry="9.5" transform="rotate(-14 13.5 16)" fill="url(#richLogoEgg)" stroke="#8a5a1d" strokeWidth="1.2" />
+              {/* Right egg */}
+              <ellipse cx="30.5" cy="16" rx="7" ry="9.5" transform="rotate(14 30.5 16)" fill="url(#richLogoEgg)" stroke="#8a5a1d" strokeWidth="1.2" />
+              {/* Egg shine highlights */}
+              <ellipse cx="20" cy="9" rx="2.1" ry="3.8" fill="#ffffff" opacity="0.7" />
+              <ellipse cx="11.5" cy="12" rx="1.8" ry="3.4" transform="rotate(-14 11.5 12)" fill="#ffffff" opacity="0.7" />
+              <ellipse cx="28.5" cy="12" rx="1.8" ry="3.4" transform="rotate(14 28.5 12)" fill="#ffffff" opacity="0.7" />
+              {/* Woven golden nest bowl */}
+              <path
+                d="M1 19 Q22 30 43 19 Q40 31 22 32 Q4 31 1 19 Z"
+                fill="url(#richGoldGrad)"
+                stroke="#6b3e00"
+                strokeWidth="1.4"
+                strokeLinejoin="round"
+              />
+              <path d="M5 22 Q22 29 39 22" fill="none" stroke="#fff4b8" strokeWidth="1.4" opacity="0.85" />
+            </g>
           </g>
         </svg>
       )}

@@ -69,15 +69,22 @@ export function loadSavedDeviceAccounts(now = Date.now()): SavedDeviceAccount[] 
   return active;
 }
 
-export function upsertSavedDeviceAccount(username: string, usernameKey: string, now = Date.now()): void {
+export function upsertSavedDeviceAccount(
+  username: string,
+  usernameKey: string,
+  now = Date.now(),
+  meta?: { whatsapp?: string; email?: string },
+): void {
   const current = loadSavedDeviceAccounts(now).filter((a) => a.usernameKey !== usernameKey);
   current.unshift({
     username,
     usernameKey,
+    whatsapp: meta?.whatsapp,
+    email: meta?.email,
     savedAt: now,
     expiresAt: now + THIRTY_DAYS_MS,
   });
-  safeWriteJson(SAVED_ACCOUNTS_KEY, current.slice(0, 5));
+  safeWriteJson(SAVED_ACCOUNTS_KEY, current.slice(0, 6));
 }
 
 export function removeSavedDeviceAccount(usernameKey: string): void {
@@ -128,6 +135,25 @@ export function clearPendingReferralCode(): void {
   } catch {
     // Ignore storage errors.
   }
+}
+
+const DISMISSED_NOTIF_PREFIX = 'rich_poultry_read_notifs_v1_';
+
+export function loadDismissedNotifIds(uid: string): string[] {
+  if (!uid) return [];
+  const raw = safeReadJson<string[]>(`${DISMISSED_NOTIF_PREFIX}${uid}`, []);
+  return Array.isArray(raw) ? raw.filter((v) => typeof v === 'string') : [];
+}
+
+export function dismissNotifIds(uid: string, ids: string[]): string[] {
+  if (!uid) return [];
+  const existing = new Set(loadDismissedNotifIds(uid));
+  for (const id of ids) {
+    if (id) existing.add(id);
+  }
+  const merged = Array.from(existing).slice(-200);
+  safeWriteJson(`${DISMISSED_NOTIF_PREFIX}${uid}`, merged);
+  return merged;
 }
 
 export async function copyTextWithFallback(text: string): Promise<boolean> {
