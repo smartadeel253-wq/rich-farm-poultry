@@ -450,7 +450,7 @@ interface AccountSectionProps {
     confirmPassword: string,
     currentPassword?: string,
   ) => Promise<{ ok: boolean; error?: string; requiresReauth?: boolean }>;
-  onGoWallet: (tab: 'deposit' | 'withdraw' | 'history') => void;
+  onGoWallet: (tab: 'deposit' | 'history') => void;
   onGoTeam: () => void;
   onOpenWhatsAppChannel: () => void;
   onRemoveSavedAccount: (usernameKey: string) => void;
@@ -800,7 +800,6 @@ export const AccountSection: React.FC<AccountSectionProps> = ({
       >
         {[
           { label: 'Deposit Request (Easypaisa Placeholder)', icon: Wallet, action: () => onGoWallet('deposit') },
-          { label: 'Withdraw Request', icon: Wallet, action: () => onGoWallet('withdraw') },
           { label: 'Transaction History', icon: Clock, action: () => onGoWallet('history') },
           { label: 'My Team & Referral Link', icon: Users, action: onGoTeam },
           { label: 'Official WhatsApp Channel', icon: MessageCircle, action: onOpenWhatsAppChannel },

@@ -413,10 +413,10 @@ export interface MarketStore {
 }
 
 export const EGG_MARKET_STORES: MarketStore[] = [
-  { id: 'fresh-eggs-hub', name: 'Fresh Eggs Hub', pricePerEgg: 25, minEggs: 1, maxEggs: 1000000, awningTone: 'teal' },
-  { id: 'green-valley-mart', name: 'Green Valley Mart', pricePerEgg: 30, minEggs: 1, maxEggs: 1000000, awningTone: 'green' },
-  { id: 'golden-poultry-store', name: 'Golden Poultry Store', pricePerEgg: 35, minEggs: 1, maxEggs: 1000000, awningTone: 'orange' },
-  { id: 'rich-traders', name: 'Rich Traders', pricePerEgg: 40, minEggs: 1, maxEggs: 1000000, awningTone: 'teal' },
+  { id: 'fresh-eggs-hub', name: 'Fresh Valley Eggs', pricePerEgg: 25, minEggs: 1, maxEggs: 1000000, awningTone: 'teal' },
+  { id: 'green-valley-mart', name: 'Prime Harvest Egg Mart', pricePerEgg: 30, minEggs: 1, maxEggs: 1000000, awningTone: 'green' },
+  { id: 'golden-poultry-store', name: 'Golden Crest Poultry Traders', pricePerEgg: 35, minEggs: 1, maxEggs: 1000000, awningTone: 'orange' },
+  { id: 'rich-traders', name: 'Rich Crown Wholesale Eggs', pricePerEgg: 40, minEggs: 1, maxEggs: 1000000, awningTone: 'teal' },
 ];
 
 export function sellEggsAndWithdrawMarket(
@@ -480,21 +480,21 @@ export function sellEggsAndWithdrawMarket(
 
   if (payoutMethod === 'Bank Transfer') {
     if (effectiveHolder.length < 2) {
-      return { ok: false, error: 'Please enter the bankholder name.', sold: 0, payout: 0, storeName: store.name, state };
+      return { ok: false, error: 'Please enter the Bank Holder Name.', sold: 0, payout: 0, storeName: store.name, state };
     }
     if (effectiveBankName.length < 2) {
-      return { ok: false, error: 'Please enter the bank name.', sold: 0, payout: 0, storeName: store.name, state };
+      return { ok: false, error: 'Please enter the Bank Name.', sold: 0, payout: 0, storeName: store.name, state };
     }
     if (effectiveNumber.replace(/[\s\-]/g, '').length < 4) {
-      return { ok: false, error: 'Please enter a valid bank account number.', sold: 0, payout: 0, storeName: store.name, state };
+      return { ok: false, error: 'Please enter a valid Bank Account Number.', sold: 0, payout: 0, storeName: store.name, state };
     }
   } else {
     if (effectiveHolder.length < 2) {
-      return { ok: false, error: 'Please enter the account holder name.', sold: 0, payout: 0, storeName: store.name, state };
+      return { ok: false, error: 'Please enter the Account Holder Name.', sold: 0, payout: 0, storeName: store.name, state };
     }
     const cleanDigits = effectiveNumber.replace(/[\s\-]/g, '');
     if (cleanDigits.length < 4) {
-      return { ok: false, error: 'Please enter a valid account number.', sold: 0, payout: 0, storeName: store.name, state };
+      return { ok: false, error: 'Please enter a valid Account Number.', sold: 0, payout: 0, storeName: store.name, state };
     }
   }
   const payout = qty * store.pricePerEgg;
@@ -1302,21 +1302,21 @@ export function requestPendingWithdrawal(
 
   if (method === 'Bank Transfer') {
     if (holder.length < 2) {
-      return { ok: false, error: 'Please enter the bankholder name.', state };
+      return { ok: false, error: 'Please enter the Bank Holder Name.', state };
     }
     if (bankName.length < 2) {
-      return { ok: false, error: 'Please enter the bank name.', state };
+      return { ok: false, error: 'Please enter the Bank Name.', state };
     }
     if (rawNum.replace(/[\s\-]/g, '').length < 4) {
-      return { ok: false, error: 'Please enter a valid bank account number.', state };
+      return { ok: false, error: 'Please enter a valid Bank Account Number.', state };
     }
   } else {
     if (holder.length < 2) {
-      return { ok: false, error: 'Please enter the account holder name.', state };
+      return { ok: false, error: 'Please enter the Account Holder Name.', state };
     }
     const numClean = rawNum.replace(/[\s\-]/g, '');
     if (numClean.length < 4) {
-      return { ok: false, error: 'Please enter at least the last 4 digits or account number.', state };
+      return { ok: false, error: 'Please enter a valid Account Number (at least 4 digits).', state };
     }
   }
   const masked = maskAccountReference(rawNum);

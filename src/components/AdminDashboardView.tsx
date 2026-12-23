@@ -40,7 +40,6 @@ import {
   HEN_BREEDS,
   HenBreedId,
   HenOrderRecord,
-  PAKISTAN_TOP_BANKS,
   PaymentProofRecord,
   RefundRequestRecord,
   SITE_NAME,
@@ -1149,7 +1148,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           {(wd.method === 'Bank Transfer' || wd.bankHolderName || wd.bankName || wd.bankAccountNo) && (
                             <div className="rounded-xl bg-[#fff8e9] border border-[#e8cfa0] p-2.5 grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] text-[#4a2e10]">
                               <p className="min-w-0 break-words">
-                                <span className="block font-bold text-[#004f4a]">Bankholder Name</span>
+                                <span className="block font-bold text-[#004f4a]">Bank Holder Name</span>
                                 {wd.bankHolderName || wd.accountHolder || '—'}
                               </p>
                               <p className="min-w-0 break-words">
@@ -1157,7 +1156,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                 {wd.bankName || '—'}
                               </p>
                               <p className="min-w-0 break-all tabular-nums">
-                                <span className="block font-bold text-[#004f4a]">Bank Account No.</span>
+                                <span className="block font-bold text-[#004f4a]">Bank Account Number</span>
                                 {wd.bankAccountNo || wd.accountMasked || '—'}
                               </p>
                             </div>
@@ -1532,15 +1531,15 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 <div className="rounded-2xl bg-[#fff8e9] border border-[#e5c27b] p-3.5 space-y-2.5">
                   <h3 className="font-display font-black text-xs text-[#004f4a] flex items-center gap-2">
                     <BankTransferLogo className="w-7 h-7" />
-                    Bank Information (Displayed on Buy Hen Step 3 when Account No. is filled)
+                    Bank Information (Displayed on Buy Hen Step 3 when Account Number is provided)
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
                     <label className="space-y-1">
-                      <span className="font-bold text-[#004f4a]">Bankholder Name</span>
+                      <span className="font-bold text-[#004f4a]">Bank Holder Name</span>
                       <input
                         type="text"
                         maxLength={80}
-                        placeholder="e.g., Account Holder"
+                        placeholder="e.g., Muhammad Ali"
                         value={settingsDraft.bankHolderName || ''}
                         onChange={(e) =>
                           setSettingsDraft((s) => ({ ...s, bankHolderName: e.target.value }))
@@ -1550,27 +1549,23 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     </label>
                     <label className="space-y-1">
                       <span className="font-bold text-[#004f4a]">Bank Name</span>
-                      <select
+                      <input
+                        type="text"
+                        maxLength={80}
+                        placeholder="e.g., Habib Bank Limited"
                         value={settingsDraft.bankName || ''}
                         onChange={(e) =>
                           setSettingsDraft((s) => ({ ...s, bankName: e.target.value }))
                         }
                         className="w-full rounded-xl border border-[#d8b36a] bg-white px-3 py-2 font-semibold text-[#004f4a]"
-                      >
-                        <option value="">Select bank</option>
-                        {PAKISTAN_TOP_BANKS.map((bank) => (
-                          <option key={bank} value={bank}>
-                            {bank}
-                          </option>
-                        ))}
-                      </select>
+                      />
                     </label>
                     <label className="space-y-1">
-                      <span className="font-bold text-[#004f4a]">Bank Account No.</span>
+                      <span className="font-bold text-[#004f4a]">Bank Account Number</span>
                       <input
                         type="text"
                         maxLength={40}
-                        placeholder="e.g., IBAN / Account No."
+                        placeholder="e.g., IBAN or Account Number"
                         value={settingsDraft.bankAccountNo || ''}
                         onChange={(e) =>
                           setSettingsDraft((s) => ({ ...s, bankAccountNo: e.target.value }))

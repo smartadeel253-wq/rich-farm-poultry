@@ -212,10 +212,13 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
               { label: 'Price per Egg', value: t.unitPrice ? `Rs. ${t.unitPrice}.00` : '—' },
               { label: 'Total Payout', value: `Rs. ${Math.abs(t.amountCoins)}.00` },
               { label: 'Payout Method', value: t.method || '—' },
-              { label: 'Account Holder', value: t.bankHolderName || t.accountHolder || '—' },
+              {
+                label: t.method === 'Bank Transfer' || t.bankName ? 'Bank Holder Name' : 'Account Holder Name',
+                value: t.bankHolderName || t.accountHolder || '—',
+              },
               ...(t.bankName ? [{ label: 'Bank Name', value: t.bankName }] : []),
               {
-                label: 'Account / Ref',
+                label: t.method === 'Bank Transfer' || t.bankName ? 'Bank Account Number' : 'Account Number / Ref',
                 value: t.bankAccountNo || t.accountMasked || '—',
               },
               {
@@ -273,22 +276,28 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
       list = [
         ...withdrawRequests.map((w) => ({
           id: `wd-${w.id}`,
-          title: `Withdraw · ${w.method}`,
-          subtitle: `${w.bankName ? `${w.bankName} · ` : ''}${w.accountHolder} (${w.accountMasked})`,
+          title: `Egg Sale Payout · ${w.method}`,
+          subtitle: `${w.bankName ? `${w.bankName} · ` : ''}${w.bankHolderName || w.accountHolder} (${w.bankAccountNo || w.accountMasked})`,
           amountLabel: `Rs. ${w.amountCoins}`,
           statusRaw: w.status,
           statusBucket: classifyStatus(w.status),
           timestamp: w.timestampMs,
           details: [
             { label: 'Request ID', value: w.id },
-            { label: 'Type', value: 'Withdrawal Request' },
+            { label: 'Type', value: 'Egg Sale Payout Request' },
             { label: 'Status', value: w.status },
             { label: 'Date & Time', value: fmtDateTime(w.timestampMs) },
             { label: 'Amount', value: `Rs. ${w.amountCoins}.00` },
             { label: 'Method', value: w.method },
-            { label: 'Account Holder', value: w.bankHolderName || w.accountHolder || '—' },
+            {
+              label: w.method === 'Bank Transfer' || w.bankName ? 'Bank Holder Name' : 'Account Holder Name',
+              value: w.bankHolderName || w.accountHolder || '—',
+            },
             ...(w.bankName ? [{ label: 'Bank Name', value: w.bankName }] : []),
-            { label: 'Account / Ref', value: w.bankAccountNo || w.accountMasked || '—' },
+            {
+              label: w.method === 'Bank Transfer' || w.bankName ? 'Bank Account Number' : 'Account Number / Ref',
+              value: w.bankAccountNo || w.accountMasked || '—',
+            },
             { label: 'Linked TX ID', value: w.txId || '—' },
           ],
         })),

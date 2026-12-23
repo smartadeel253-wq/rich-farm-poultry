@@ -98,13 +98,6 @@ interface DashboardViewProps {
     trxReference: string,
     note: string,
   ) => Promise<{ ok: boolean; error?: string }>;
-  onWithdraw: (
-    amount: number,
-    method: PaymentMethod,
-    accountHolder: string,
-    accountNumber: string,
-    bankDetails?: BankTransferDetails,
-  ) => Promise<{ ok: boolean; error?: string }>;
   onUpdateProfileInfo: (payload: {
     fullName: string;
     username: string;
@@ -187,7 +180,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onCollectEggs,
   onSubmitMarketEggSale,
   onDeposit,
-  onWithdraw,
   onUpdateProfileInfo,
   onUpdatePassword,
   onRemoveSavedAccount,
@@ -199,7 +191,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   appSettings,
 }) => {
   const [activeTab, setActiveTab] = useState<DashboardTab>('overview');
-  const [walletSubTab, setWalletSubTab] = useState<WalletSubTab>('withdraw');
+  const [walletSubTab, setWalletSubTab] = useState<WalletSubTab>('deposit');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [copiedRef, setCopiedRef] = useState(false);
   const [supportModal, setSupportModal] = useState<SupportModalType>(null);
@@ -589,7 +581,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 >
                   <span className="flex items-center gap-1.5 min-w-0 text-xs font-extrabold text-[#004f4a]">
                     <Coins className="w-5 h-5 text-[#c77d00] shrink-0" />
-                    <span className="truncate">Withdraw</span>
+                    <span className="truncate">Egg Earnings</span>
                   </span>
                   <span className="rounded-full surface-teal px-2.5 py-0.5 font-display font-black text-xs text-white tabular-nums whitespace-nowrap">
                     Rs. {farm.withdrawableCoins || 0}
@@ -830,7 +822,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           />
         )}
 
-        {/* ===================== WALLET / WITHDRAW TAB ===================== */}
+        {/* ===================== WALLET (DEPOSIT & HISTORY ONLY) ===================== */}
         {activeTab === 'wallet' && (
           <WalletSection
             farm={farm}
@@ -839,7 +831,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             subTab={walletSubTab}
             onChangeSubTab={setWalletSubTab}
             onDeposit={onDeposit}
-            onWithdraw={onWithdraw}
           />
         )}
 

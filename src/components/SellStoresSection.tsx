@@ -13,7 +13,6 @@ import {
   FarmState,
   MarketPayoutMethod,
   MarketStore,
-  PAKISTAN_TOP_BANKS,
   computeDueEggsFromCycle,
   formatCycleCountdown,
   getTotalHens,
@@ -477,7 +476,7 @@ export const SellStoresSection: React.FC<SellStoresSectionProps> = ({
               <>
                 <div>
                   <label htmlFor="sell-bank-holder" className="text-xs font-extrabold text-[#004f4a] block mb-1">
-                    Bankholder Name
+                    Bank Holder Name
                   </label>
                   <input
                     id="sell-bank-holder"
@@ -497,27 +496,23 @@ export const SellStoresSection: React.FC<SellStoresSectionProps> = ({
                   <label htmlFor="sell-bank-name" className="text-xs font-extrabold text-[#004f4a] block mb-1">
                     Bank Name
                   </label>
-                  <select
+                  <input
                     id="sell-bank-name"
+                    type="text"
+                    maxLength={80}
                     value={bankName}
                     onChange={(e) => {
                       setBankName(e.target.value);
                       if (error) setError(null);
                     }}
-                    className="w-full rounded-xl bg-[#fffdf7] border border-[#d7b575] px-3.5 py-2.5 text-sm font-semibold text-[#004f4a] outline-none"
-                  >
-                    <option value="">Select your bank</option>
-                    {PAKISTAN_TOP_BANKS.map((bank) => (
-                      <option key={bank} value={bank}>
-                        {bank}
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="Enter your bank name (e.g., Habib Bank Limited)"
+                    className="w-full rounded-xl bg-[#fffdf7] border border-[#d7b575] px-3.5 py-2.5 text-sm font-semibold text-[#004f4a] placeholder:text-[#8c7b60] outline-none"
+                  />
                 </div>
 
                 <div>
                   <label htmlFor="sell-bank-acc" className="text-xs font-extrabold text-[#004f4a] block mb-1">
-                    Bank Account No.
+                    Bank Account Number
                   </label>
                   <input
                     id="sell-bank-acc"
@@ -532,9 +527,10 @@ export const SellStoresSection: React.FC<SellStoresSectionProps> = ({
                     className="w-full rounded-xl bg-[#fffdf7] border border-[#d7b575] px-3.5 py-2.5 text-sm font-semibold text-[#004f4a] placeholder:text-[#8c7b60] outline-none"
                   />
                 </div>
-                <p className="text-[10px] text-[#6c4820]">
-                  Your bank details are visible only to you and the admin for payout verification.
-                  Request creates a <strong>Pending Withdrawal</strong>.
+                <p className="text-[11px] text-[#6c4820] leading-snug">
+                  Your bank details are visible only to you and the administrator for payout
+                  verification. Submitting this request creates a{' '}
+                  <strong>Pending Withdrawal</strong>.
                 </p>
               </>
             ) : (
@@ -559,7 +555,7 @@ export const SellStoresSection: React.FC<SellStoresSectionProps> = ({
 
                 <div>
                   <label htmlFor="sell-acc-name" className="text-xs font-extrabold text-[#004f4a] block mb-1">
-                    Account Name
+                    Account Holder Name
                   </label>
                   <input
                     id="sell-acc-name"
@@ -570,13 +566,13 @@ export const SellStoresSection: React.FC<SellStoresSectionProps> = ({
                       setAccountName(e.target.value);
                       if (error) setError(null);
                     }}
-                    placeholder="e.g., Account Holder Name"
+                    placeholder="e.g., Muhammad Ali"
                     className="w-full rounded-xl bg-[#fffdf7] border border-[#d7b575] px-3.5 py-2.5 text-sm font-semibold text-[#004f4a] placeholder:text-[#8c7b60] outline-none"
                   />
                 </div>
-                <p className="text-[10px] text-[#6c4820]">
-                  Only the last 4 digits of your account reference are saved. Request creates a{' '}
-                  <strong>Pending Withdrawal</strong>.
+                <p className="text-[11px] text-[#6c4820] leading-snug">
+                  Only the last 4 digits of your account number are stored for verification.
+                  Submitting this request creates a <strong>Pending Withdrawal</strong>.
                 </p>
               </>
             )}
@@ -606,7 +602,7 @@ export const SellStoresSection: React.FC<SellStoresSectionProps> = ({
               onClick={() => setStep('market')}
               className="text-xs font-bold text-[#006962] underline cursor-pointer"
             >
-              Change market
+              Change Market
             </button>
           </div>
         </form>

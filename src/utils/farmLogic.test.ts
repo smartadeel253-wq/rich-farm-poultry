@@ -360,8 +360,8 @@ test('EGG_MARKET_STORES defines exactly 4 seller stock options (25, 30, 35, 40)'
     EGG_MARKET_STORES.map((s) => s.pricePerEgg),
     [25, 30, 35, 40],
   );
-  assert.equal(EGG_MARKET_STORES[0].name, 'Fresh Eggs Hub');
-  assert.equal(EGG_MARKET_STORES[3].name, 'Rich Traders');
+  assert.equal(EGG_MARKET_STORES[0].name, 'Fresh Valley Eggs');
+  assert.equal(EGG_MARKET_STORES[3].name, 'Rich Crown Wholesale Eggs');
   assert.equal(EGG_MARKET_STORES.some((s) => /alpha|chief|\bpak\b/i.test(s.name)), false);
 });
 
@@ -372,7 +372,7 @@ test('computeReferralBonuses calculates L1 (2/hen) and L2 (1/hen) proportionally
   assert.deepEqual(computeReferralBonuses(0, 2, 1), { l1Eggs: 0, l2Eggs: 0 });
 });
 
-test('sellEggsAndWithdrawMarket sells single egg to Fresh Eggs Hub and validates inputs', () => {
+test('sellEggsAndWithdrawMarket sells single egg to Fresh Valley Eggs and validates inputs', () => {
   const empty = createInitialFarmState(1000);
   assert.equal(
     sellEggsAndWithdrawMarket(empty, 'fresh-eggs-hub', 1, 'EasyPaisa', 'Asad', '03123456789', 2000).ok,
@@ -405,7 +405,7 @@ test('sellEggsAndWithdrawMarket sells single egg to Fresh Eggs Hub and validates
   assert.equal(sold.ok, true);
   assert.equal(sold.sold, 1);
   assert.equal(sold.payout, 25);
-  assert.equal(sold.storeName, 'Fresh Eggs Hub');
+  assert.equal(sold.storeName, 'Fresh Valley Eggs');
   assert.equal(sold.state.eggBasket, 2);
   assert.equal(sold.state.totalEarnedCoins, 25);
   assert.equal(sold.state.totalWithdrawnCoins, 25);
@@ -415,7 +415,7 @@ test('sellEggsAndWithdrawMarket sells single egg to Fresh Eggs Hub and validates
   assert.match(sold.state.transactions[0].detail, /••••6789/);
 });
 
-test('Bank Transfer requires Bankholder Name, Bank Name, and Bank Account No.', () => {
+test('Bank Transfer requires Bank Holder Name, Bank Name, and Bank Account Number', () => {
   const withEgg = { ...createInitialFarmState(1000), eggBasket: 2, withdrawableCoins: 300 };
 
   // Missing bank name

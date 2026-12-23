@@ -29,7 +29,6 @@ import {
   submitHenOrderEasypaisa,
   submitMarketEggSale,
   submitRefundRequest,
-  submitWithdrawRequest,
   subscribeDepositRequests,
   subscribeFarmState,
   subscribeHenOrders,
@@ -62,7 +61,6 @@ import {
   WithdrawRequestRecord,
   collectEggs,
   createInitialFarmState,
-  requestPendingWithdrawal,
   sellEggsAndWithdrawMarket,
   validateEmailOptional,
   validateFullName,
@@ -771,49 +769,6 @@ export default function App() {
     }
   };
 
-  const handleWithdraw = async (
-    amount: number,
-    method: PaymentMethod,
-    accountHolder: string,
-    accountNumber: string,
-    bankDetails?: BankTransferDetails,
-  ): Promise<{ ok: boolean; error?: string }> => {
-    if (!firebaseUser || !activeUser) {
-      return { ok: false, error: 'Please sign in first.' };
-    }
-    const res = requestPendingWithdrawal(
-      farm,
-      amount,
-      method,
-      accountHolder,
-      accountNumber,
-      Date.now(),
-      bankDetails,
-    );
-    if (!res.ok) return { ok: false, error: res.error };
-
-    const prevFarm = farm;
-    setFarm(res.state);
-    try {
-      await submitWithdrawRequest(
-        firebaseUser.uid,
-        activeUser.username,
-        res.state,
-        method,
-        accountHolder,
-        accountNumber,
-        amount,
-        bankDetails,
-      );
-      showToast(`Pending Withdrawal submitted for ${Math.floor(amount)} PKR.`);
-      return { ok: true };
-    } catch (err) {
-      console.error(err);
-      setFarm(prevFarm);
-      return { ok: false, error: 'Could not submit pending withdrawal. Please try again.' };
-    }
-  };
-
   const isAccountRestricted =
     activeUser?.accountStatus === 'suspended' || activeUser?.accountStatus === 'blocked';
   const supportWaNumber = (
@@ -924,7 +879,6 @@ export default function App() {
           onCollectEggs={handleCollectEggs}
           onSubmitMarketEggSale={handleSubmitMarketEggSale}
           onDeposit={handleDeposit}
-          onWithdraw={handleWithdraw}
           onUpdateProfileInfo={handleUpdateProfileInfo}
           onUpdatePassword={handleUpdatePassword}
           onRemoveSavedAccount={handleRemoveSavedAccount}

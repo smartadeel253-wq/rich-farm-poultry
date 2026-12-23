@@ -588,14 +588,14 @@ export const BuyCartSection: React.FC<BuyCartSectionProps> = ({
                     Bank Transfer
                   </p>
                   <p className="text-[11px] font-semibold text-[#6c4820]">
-                    Optional bank account for payment
+                    Bank account details for direct bank transfer payment
                   </p>
                 </div>
               </div>
 
               <div>
                 <label className="text-xs font-extrabold text-[#004f4a] block mb-1">
-                  Bankholder Name
+                  Bank Holder Name
                 </label>
                 <div className="flex items-center gap-2">
                   <input
@@ -639,7 +639,7 @@ export const BuyCartSection: React.FC<BuyCartSectionProps> = ({
 
               <div>
                 <label className="text-xs font-extrabold text-[#004f4a] block mb-1">
-                  Bank Account No.
+                  Bank Account Number
                 </label>
                 <div className="flex items-center gap-2">
                   <input
